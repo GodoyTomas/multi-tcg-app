@@ -276,6 +276,10 @@
                     <span id="contador-side">0 / 15</span>
                 </div>
                 <div class="grilla-mazo" id="grilla-side-deck" style="min-height:85px;"></div>
+                <div style="margin-top:10px;">
+                    <label for="notas-mazo-actual" style="font-size:14px; font-weight:bold; display:block; margin-bottom:6px;">📝 Notas de Combos y Sideboard</label>
+                    <textarea id="notas-mazo-actual" rows="3" oninput="mazoActual.notes = this.value" placeholder="Anotá combos clave, qué sidear contra cada mazo o cartas que te faltan..." style="width:100%; padding:9px; border-radius:6px; border:1px solid var(--borde); background:#12141a; color:var(--texto); font-family:inherit; font-size:13px; resize:vertical;"></textarea>
+                </div>
             </div>
         </div>
     </section>
@@ -889,7 +893,7 @@
             document.getElementById('resultados-busqueda').innerHTML = '';
             document.getElementById('filtro-categoria').innerHTML = '<option value="TODAS">Categoría: Todas</option>';
             document.getElementById('estado-busqueda').innerText = `Listo para buscar cartas de ${r.nombre}. Podés filtrar directo sin escribir nombre.`;
-
+            document.getElementById('notas-mazo-actual').value = mazoActual.notes || '';
             renderizarMazo();
         }
 
