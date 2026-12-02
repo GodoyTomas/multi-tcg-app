@@ -199,7 +199,21 @@
         </div>
 
         <h2>Mazos Guardados</h2>
-        <div class="mazos-grid" id="lista-mazos"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <h2 style="margin:0;">Mazos Guardados</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <input type="text" id="filtro-mazo-texto" placeholder="🔍 Filtrar mazo por nombre..." oninput="renderizarListaMazos()">
+                <select id="filtro-mazo-juego" onchange="renderizarListaMazos()">
+                    <option value="TODOS">Todos los TCG</option>
+                    <option value="yugioh">Yu-Gi-Oh!</option>
+                    <option value="digimon">Digimon TCG</option>
+                    <option value="magic">Magic: The Gathering</option>
+                    <option value="vanguard">Cardfight!! Vanguard</option>
+                    <option value="fftcg">Final Fantasy TCG</option>
+                    <option value="fab">Flesh and Blood</option>
+                </select>
+            </div>
+        </div>
     </section>
 
     <!-- VISTA 2: ARMADOR DE MAZO -->
@@ -796,12 +810,26 @@
         async function cargarMazosServidor() {
             const res = await fetch('/api/decks');
             mazosGuardados = await res.json();
+            renderizarListaMazos();
+        }
+
+        function renderizarListaMazos() {
             const cont = document.getElementById('lista-mazos');
-            if (!mazosGuardados.length) {
-                cont.innerHTML = `<p style="color:var(--gris);">Todavía no tenés mazos guardados. Creá uno arriba para empezar.</p>`;
+            const texto = (document.getElementById('filtro-mazo-texto')?.value || '').trim().toLowerCase();
+            const juegoFiltro = document.getElementById('filtro-mazo-juego')?.value || 'TODOS';
+
+            const filtrados = mazosGuardados.filter(m => {
+                const coincideJuego = juegoFiltro === 'TODOS' || m.game === juegoFiltro;
+                const coincideNombre = !texto || (m.name || '').toLowerCase().includes(texto);
+                return coincideJuego && coincideNombre;
+            });
+
+            if (!filtrados.length) {
+                cont.innerHTML = `<p style="color:var(--gris);">No hay mazos que coincidan con el filtro.</p>`;
                 return;
             }
-            cont.innerHTML = mazosGuardados.map(m => {
+
+            cont.innerHTML = filtrados.map(m => {
                 const infoJuego = REGLAS[m.game] || REGLAS.yugioh;
                 const cantSide = Array.isArray(m.side) ? m.side.length : 0;
                 return `
