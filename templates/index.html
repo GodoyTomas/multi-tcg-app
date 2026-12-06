@@ -1721,6 +1721,18 @@
             document.getElementById('wins-j2').innerText = 0;
         }
 
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.getElementById('modal-carta').classList.contains('activo')) {
+                cerrarModal();
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                if (document.getElementById('vista-armador').classList.contains('activa')) {
+                    e.preventDefault();
+                    guardarMazoActual();
+                }
+            }
+        });
+
         cargarMazosServidor();
         sincronizarReglas();
         renderizarMemoryGauge();
