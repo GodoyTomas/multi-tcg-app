@@ -832,6 +832,8 @@
             cont.innerHTML = filtrados.map(m => {
                 const infoJuego = REGLAS[m.game] || REGLAS.yugioh;
                 const cantSide = Array.isArray(m.side) ? m.side.length : 0;
+                const totalUSD = [...(m.main || []), ...(m.secondary || []), ...(m.side || [])]
+                    .reduce((acc, c) => acc + (Number(c.price) || 0), 0);
                 return `
                     <div class="mazo-card">
                         <div>
@@ -839,6 +841,7 @@
                             <h3 style="margin:8px 0 4px 0;">${m.name}</h3>
                             <p style="color:var(--gris); font-size:13px; margin:4px 0;">
                                 Main: <b>${m.main.length}</b> | Extra: <b>${m.secondary.length}</b> | Side: <b>${cantSide}</b>
+                                ${totalUSD > 0 ? ` | <b style="color:#4ade80;">$${totalUSD.toFixed(2)}</b>` : ''}
                             </p>
                         </div>
                         <div style="display:flex; gap:8px;">
@@ -944,7 +947,10 @@
 
         function actualizarHeaderMazo() {
             const r = REGLAS[mazoActual.game] || REGLAS.yugioh;
-            document.getElementById('header-mazo-info').innerText = `${mazoActual.name} (${r.nombre} - ${mazoActual.main.length} cartas)`;
+            const totalUSD = [...mazoActual.main, ...mazoActual.secondary, ...mazoActual.side]
+                .reduce((acc, c) => acc + (Number(c.price) || 0), 0);
+            document.getElementById('header-mazo-info').innerText =
+                `${mazoActual.name} (${r.nombre} - ${mazoActual.main.length} cartas | $${totalUSD.toFixed(2)})`;
         }
 
         // --- BÚSQUEDA Y FILTROS ---
