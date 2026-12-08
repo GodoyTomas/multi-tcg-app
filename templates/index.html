@@ -233,6 +233,7 @@
                     <input type="text" id="input-q" placeholder="Nombre opcional (podés buscar solo con filtros)..." onkeypress="if(event.key==='Enter') buscarCartas()">
                     <button class="btn-primario" onclick="buscarCartas()">🔍 Buscar</button>
                     <button onclick="limpiarFiltrosBusqueda()" title="Limpiar filtros y resultados">✖</button>
+                    <button onclick="actualizarPreciosTCG()" title="Actualizar precios USD del TCG actual">💲</button>
                 </div>
 
                 <!-- FILTROS ESPECÍFICOS DE CADA TCG -->
@@ -923,6 +924,19 @@
             document.getElementById('resultados-busqueda').innerHTML = '';
             document.getElementById('filtro-categoria').innerHTML = '<option value="TODAS">Categoría: Todas</option>';
             document.getElementById('estado-busqueda').innerText = `Filtros limpios. Listo para buscar en ${r.nombre}.`;
+        }
+
+        async function actualizarPreciosTCG() {
+            const juego = document.getElementById('juego-busqueda').value;
+            const estado = document.getElementById('estado-busqueda');
+            estado.innerText = `Solicitando actualización de precios para ${REGLAS[juego].nombre}...`;
+            try {
+                const res = await fetch(`/api/precios/sincronizar/${juego}`, { method: 'POST' });
+                const data = await res.json();
+                estado.innerText = data.mensaje || `💲 Sincronizando precios USD de ${REGLAS[juego].nombre} en segundo plano. Volvé a buscar en unos segundos.`;
+            } catch (e) {
+                estado.innerText = 'Error al solicitar actualización de precios.';
+            }
         }
 
         function sincronizarReglas() {
