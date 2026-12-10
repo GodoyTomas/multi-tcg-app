@@ -5,7 +5,7 @@ import uuid
 import threading
 import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from flask import Flask, render_template, request, jsonify, Response
+from flask import Flask, render_template, request, jsonify, Response, make_response
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -23,7 +23,7 @@ DECKS_FILE = os.path.join(BASE_DIR, "decks.json")
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 HEADERS = {
-    "User-Agent": "MultiTCGApp/3.3 (compatible; Python requests)",
+    "User-Agent": "MultiTCGApp/4.0 (compatible; Python requests)",
     "Accept": "application/json"
 }
 
@@ -31,6 +31,8 @@ HEADERS_BROWSER = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "application/json, text/javascript, */*; q=0.01"
 }
+
+JUEGOS_VALIDOS = {"yugioh", "digimon", "magic", "vanguard", "fftcg", "fab"}
 
 MEMORIA_FFTCG = []
 MEMORIA_FAB = []
@@ -45,7 +47,10 @@ TCGCSV_CATEGORIAS = {
 
 PRECIOS_MEMORIA = {}
 PRECIOS_SINCRONIZANDO = set()
+
 LOCK_PRECIOS = threading.Lock()
+LOCK_DECKS = threading.Lock()
+LOCK_DATASETS = threading.Lock()
 
 PALABRAS_SELLADO = (
     "booster", "display", "case", "starter deck", "structure deck",
@@ -109,6 +114,21 @@ def a_flotante(valor):
         return float(valor)
     except (ValueError, TypeError):
         return 0.0
+
+
+def escribir_json_atomico(ruta, datos, indent=None):
+    """Guarda JSON en un archivo temporal y reemplaza el destino para evitar corrupción."""
+    ruta_tmp = f"{ruta}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(ruta_tmp, "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=indent)
+        os.replace(ruta_tmp, ruta)
+    finally:
+        if os.path.exists(ruta_tmp):
+            try:
+                os.remove(ruta_tmp)
+            except OSError:
+                pass
 
 
 def normalizar_rareza(juego, rareza_raw):
@@ -301,8 +321,7 @@ def _sincronizar_precios_worker(juego):
 
         datos_finales = {"por_codigo": por_codigo, "por_nombre": por_nombre}
         ruta = os.path.join(CACHE_DIR, f"precios_{juego}.json")
-        with open(ruta, "w", encoding="utf-8") as f:
-            json.dump(datos_finales, f)
+        escribir_json_atomico(ruta, datos_finales)
 
         with LOCK_PRECIOS:
             PRECIOS_MEMORIA[juego] = datos_finales
@@ -333,11 +352,18 @@ def iniciar_sincronizacion_precios(juego, forzar=False):
     return True
 
 
+def esta_sincronizando_precios(juego):
+    with LOCK_PRECIOS:
+        return juego in PRECIOS_SINCRONIZANDO
+
+
 def obtener_precio_tcg(juego, nombre, codigo="", pitch=""):
     if juego not in TCGCSV_CATEGORIAS:
         return 0.0
 
-    datos = PRECIOS_MEMORIA.get(juego)
+    with LOCK_PRECIOS:
+        datos = PRECIOS_MEMORIA.get(juego)
+
     if datos is None:
         ruta = os.path.join(CACHE_DIR, f"precios_{juego}.json")
         if os.path.exists(ruta):
@@ -374,19 +400,37 @@ def obtener_precio_tcg(juego, nombre, codigo="", pitch=""):
     return 0.0
 
 
+# --- PERSISTENCIA DE MAZOS (THREAD-SAFE Y ATÓMICA) ---
 def cargar_mazos():
-    if not os.path.exists(DECKS_FILE):
-        return []
-    try:
-        with open(DECKS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return []
+    with LOCK_DECKS:
+        if not os.path.exists(DECKS_FILE):
+            return []
+        try:
+            with open(DECKS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, list) else []
+        except Exception:
+            return []
 
 
 def guardar_mazos_disco(mazos):
-    with open(DECKS_FILE, "w", encoding="utf-8") as f:
-        json.dump(mazos, f, ensure_ascii=False, indent=2)
+    escribir_json_atomico(DECKS_FILE, mazos, indent=2)
+
+
+def normalizar_mazo_payload(datos):
+    juego = str(datos.get("game", "yugioh")).strip().lower()
+    if juego not in JUEGOS_VALIDOS:
+        juego = "yugioh"
+
+    return {
+        "id": str(datos.get("id")).strip() if datos.get("id") else str(uuid.uuid4())[:8],
+        "name": str(datos.get("name") or "Mi Mazo").strip()[:80] or "Mi Mazo",
+        "game": juego,
+        "main": datos.get("main") if isinstance(datos.get("main"), list) else [],
+        "secondary": datos.get("secondary") if isinstance(datos.get("secondary"), list) else [],
+        "side": datos.get("side") if isinstance(datos.get("side"), list) else [],
+        "notes": str(datos.get("notes") or "")[:4000]
+    }
 
 
 def guardar_imagen_cache(card_id, url_remota):
@@ -411,30 +455,88 @@ def guardar_imagen_cache(card_id, url_remota):
 
 
 def cargar_dataset_local(nombre_archivo, urls_remotas, timeout=40):
-    ruta = os.path.join(CACHE_DIR, nombre_archivo)
-    if os.path.exists(ruta):
-        try:
-            with open(ruta, "r", encoding="utf-8") as f:
-                datos = json.load(f)
-                if datos:
+    with LOCK_DATASETS:
+        ruta = os.path.join(CACHE_DIR, nombre_archivo)
+        if os.path.exists(ruta):
+            try:
+                with open(ruta, "r", encoding="utf-8") as f:
+                    datos = json.load(f)
+                    if datos:
+                        return datos
+            except Exception:
+                pass
+
+        if isinstance(urls_remotas, str):
+            urls_remotas = [urls_remotas]
+
+        for url in urls_remotas:
+            try:
+                r = requests.get(url, headers=HEADERS_BROWSER, timeout=timeout)
+                if r.status_code == 200:
+                    datos = r.json()
+                    escribir_json_atomico(ruta, datos)
                     return datos
-        except Exception:
-            pass
+            except Exception as e:
+                print(f"[TCG] Error descargando {url}: {e}")
+        return []
 
-    if isinstance(urls_remotas, str):
-        urls_remotas = [urls_remotas]
 
-    for url in urls_remotas:
+def cargar_base_fftcg():
+    global MEMORIA_FFTCG
+    with LOCK_DATASETS:
+        if MEMORIA_FFTCG:
+            return MEMORIA_FFTCG
+
+        ruta_ff = os.path.join(CACHE_DIR, "fftcg_cards_sqex.json")
+        if os.path.exists(ruta_ff):
+            try:
+                with open(ruta_ff, "r", encoding="utf-8") as f:
+                    data_ff = json.load(f)
+                    MEMORIA_FFTCG = data_ff.get("cards", []) if isinstance(data_ff, dict) else data_ff
+                    if MEMORIA_FFTCG:
+                        return MEMORIA_FFTCG
+            except Exception:
+                MEMORIA_FFTCG = []
+
+        payload_sqex = {
+            "language": "en", "text": "", "type": [], "element": [],
+            "cost": [], "rarity": [], "power": [], "category_1": [],
+            "set": [], "multicard": "", "ex_burst": "", "code": "",
+            "special": "", "exactmatch": 0
+        }
+        headers_sqex = {
+            **HEADERS_BROWSER,
+            "Content-Type": "application/json",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": "https://fftcg.square-enix-games.com/en/card-browser"
+        }
         try:
-            r = requests.get(url, headers=HEADERS_BROWSER, timeout=timeout)
-            if r.status_code == 200:
-                datos = r.json()
-                with open(ruta, "w", encoding="utf-8") as f:
-                    json.dump(datos, f)
-                return datos
-        except Exception as e:
-            print(f"[TCG] Error descargando {url}: {e}")
-    return []
+            r_ff = requests.post(
+                "https://fftcg.square-enix-games.com/en/get-cards",
+                json=payload_sqex,
+                headers=headers_sqex,
+                timeout=30
+            )
+            if r_ff.status_code == 200:
+                data_ff = r_ff.json()
+                MEMORIA_FFTCG = data_ff.get("cards", []) if isinstance(data_ff, dict) else data_ff
+                if MEMORIA_FFTCG:
+                    escribir_json_atomico(ruta_ff, data_ff)
+                    return MEMORIA_FFTCG
+        except Exception as e_ff:
+            print(f"[FFTCG] Error Square Enix: {e_ff}")
+
+        try:
+            r_ffd = requests.get("https://ffdecks.com/api/cards/basic", headers=HEADERS_BROWSER, timeout=20)
+            if r_ffd.status_code == 200:
+                data_ff = r_ffd.json()
+                MEMORIA_FFTCG = data_ff.get("cards", []) if isinstance(data_ff, dict) else data_ff
+                if MEMORIA_FFTCG:
+                    escribir_json_atomico(ruta_ff, data_ff)
+        except Exception as e_ffd:
+            print(f"[FFTCG] Error FFDecks: {e_ffd}")
+
+        return MEMORIA_FFTCG
 
 
 def formatear_carta_yugioh(c, usar_cache_img=True):
@@ -489,79 +591,6 @@ def formatear_carta_yugioh(c, usar_cache_img=True):
     }
 
 
-def _parsear_paginas_vanguard(pages, filtro_grado="", filtro_unidad="", incluir_zero=False, vistos=None):
-    resultados = []
-    if vistos is None:
-        vistos = set()
-
-    for page_id, p in pages.items():
-        if page_id in vistos:
-            continue
-        titulo = p.get("title", "")
-        if not incluir_zero and "(ZERO)" in titulo.upper():
-            continue
-
-        revs = p.get("revisions", [])
-        if not revs:
-            continue
-        wikitext = revs[0].get("slots", {}).get("main", {}).get("*", "") or revs[0].get("*", "")
-        if "CardTable" not in wikitext and "| grade" not in wikitext.lower():
-            continue
-
-        img = p.get("thumbnail", {}).get("source") or p.get("original", {}).get("source") or ""
-        if not img:
-            continue
-
-        grado_num = a_entero(extraer_campo_wiki(r"\|\s*grade\s*=\s*(\d+)", wikitext))
-        if filtro_grado != "" and str(grado_num) != str(filtro_grado):
-            continue
-
-        unidad_raw = extraer_campo_wiki(r"\|\s*(?:cardtype|unittype|type)\s*=\s*([^\n|]+)", wikitext)
-        if filtro_unidad and filtro_unidad.lower() not in (unidad_raw.lower() + " " + wikitext[:600].lower()):
-            continue
-
-        poder_num = a_entero(extraer_campo_wiki(r"\|\s*power\s*=\s*(\d+)", wikitext))
-        clan = extraer_campo_wiki(r"\|\s*(?:clan|nation)\s*=\s*([^\n|]+)", wikitext)
-
-        rareza_raw = extraer_campo_wiki(r"\|\s*rarity\s*=\s*([^\n|]+)", wikitext)
-        if not rareza_raw:
-            m_rar = re.search(r"\b(DSR|LSR|FFR|SEC|SP|VR|GR|OR|RRR|RR|PR|R|C)\b", wikitext)
-            rareza_raw = m_rar.group(1) if m_rar else "C"
-        r_lbl, r_rk = normalizar_rareza("vanguard", rareza_raw.split(",")[0].strip())
-
-        efecto = ""
-        m_ef = re.search(r"\|\s*effect\s*=\s*(.*?)(?=\n\|\s*[a-zA-Z_]+\s*=|\n\}\})", wikitext, re.IGNORECASE | re.DOTALL)
-        if m_ef:
-            efecto = m_ef.group(1).strip()
-            efecto = re.sub(r"\[\[([^|\]]+\|)?([^\]]+)\]\]", r"\2", efecto)
-            efecto = re.sub(r"\{\{[^}|]+\|([^}]+)\}\}", r"[\1]", efecto)
-            efecto = re.sub(r"\{\{([^}]+)\}\}", r"[\1]", efecto)
-            efecto = re.sub(r"'''?", "", efecto)
-            efecto = re.sub(r"<br\s*/?>", "\n", efecto, flags=re.IGNORECASE)
-            efecto = re.sub(r"<[^>]+>", "", efecto).strip()
-
-        vistos.add(page_id)
-        resultados.append({
-            "id": f"CFV_{page_id}",
-            "raw_id": str(page_id),
-            "name": titulo,
-            "game": "vanguard",
-            "zone": "secondary" if (grado_num >= 4 or "g unit" in unidad_raw.lower()) else "main",
-            "category": f"Grado {grado_num}",
-            "cost": grado_num,
-            "power": poder_num,
-            "price": obtener_precio_tcg("vanguard", titulo),
-            "rarity": r_lbl,
-            "rarity_rank": r_rk,
-            "ban_status": "Unlimited",
-            "type_line": f"Grade {grado_num}" + (f" / {clan}" if clan else "") + (f" ({unidad_raw})" if unidad_raw else ""),
-            "desc": efecto or "No effect text.",
-            "image": img
-        })
-
-    return resultados
-
-
 def llamar_motor_ia(system_prompt, user_prompt, max_tokens=1000):
     global MODELOS_GROQ_CACHE
     load_dotenv(RUTA_ENV, encoding="utf-8-sig", override=True)
@@ -591,9 +620,9 @@ def llamar_motor_ia(system_prompt, user_prompt, max_tokens=1000):
                     print(f"Aviso al listar modelos de Groq: {e_mod}")
 
             modelos_candidatos = MODELOS_GROQ_CACHE or [
+                "llama-3.3-70b-versatile",
                 "llama-3.1-8b-instant",
                 "llama3-70b-8192",
-                "llama3-8b-8192",
                 "gemma2-9b-it"
             ]
 
@@ -616,7 +645,7 @@ def llamar_motor_ia(system_prompt, user_prompt, max_tokens=1000):
                     texto = r.json()["choices"][0]["message"]["content"]
                     return {"respuesta": texto, "motor": f"Groq ({modelo_actual})"}
                 else:
-                    error_detalle = f"Modelo {modelo_actual} devolvió {r.status_code}: {r.text}"
+                    error_detalle = f"Modelo {modelo_actual} devolvió HTTP {r.status_code}"
         except Exception as e:
             error_detalle = str(e)
 
@@ -636,14 +665,16 @@ def llamar_motor_ia(system_prompt, user_prompt, max_tokens=1000):
             if r.status_code == 200:
                 texto = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                 return {"respuesta": texto, "motor": "Gemini 2.5 Flash"}
+            else:
+                error_detalle = f"Gemini devolvió HTTP {r.status_code}"
         except Exception as e:
-            print(f"Error en Gemini: {e}")
+            error_detalle = str(e)
 
     return {
         "respuesta": (
             f"⚠️ **No se pudo conectar al motor IA.**\n\n"
-            f"- ¿Leyó GROQ_API_KEY del .env?: **{'SÍ (' + groq_key[:8] + '...)' if groq_key else 'NO'}**\n"
-            f"- Detalle técnico: `{error_detalle or 'Clave no encontrada'}`"
+            f"- ¿GROQ_API_KEY configurada en .env?: **{'SÍ' if groq_key else 'NO'}**\n"
+            f"- Detalle técnico: `{error_detalle or 'Clave no encontrada en .env'}`"
         ),
         "motor": "Diagnóstico"
     }
@@ -676,8 +707,10 @@ def manifest():
 
 @app.route("/api/precios/sincronizar/<juego>", methods=["POST", "GET"])
 def api_sincronizar_precios(juego):
+    if juego not in JUEGOS_VALIDOS:
+        return jsonify({"ok": False, "mensaje": "TCG no válido."}), 400
     if juego not in TCGCSV_CATEGORIAS:
-        return jsonify({"ok": True, "mensaje": f"{juego} ya trae precios en vivo desde su API."})
+        return jsonify({"ok": True, "mensaje": f"{juego.upper()} ya trae precios en vivo desde su API oficial."})
     iniciar_sincronizacion_precios(juego, forzar=True)
     return jsonify({"ok": True, "estado": "sincronizando", "juego": juego})
 
@@ -689,40 +722,65 @@ def obtener_decks():
 
 @app.route("/api/decks", methods=["POST"])
 def guardar_deck():
-    datos = request.json or {}
-    mazos = cargar_mazos()
-    deck_id = datos.get("id")
+    datos_raw = request.get_json(silent=True)
+    if not isinstance(datos_raw, dict):
+        return jsonify({"error": "Payload inválido"}), 400
 
-    if deck_id:
+    mazo_limpio = normalizar_mazo_payload(datos_raw)
+
+    with LOCK_DECKS:
+        if os.path.exists(DECKS_FILE):
+            try:
+                with open(DECKS_FILE, "r", encoding="utf-8") as f:
+                    mazos = json.load(f)
+                    if not isinstance(mazos, list):
+                        mazos = []
+            except Exception:
+                mazos = []
+        else:
+            mazos = []
+
         for i, m in enumerate(mazos):
-            if m.get("id") == deck_id:
-                mazos[i] = datos
+            if m.get("id") == mazo_limpio["id"]:
+                mazos[i] = mazo_limpio
                 break
         else:
-            mazos.append(datos)
-    else:
-        datos["id"] = str(uuid.uuid4())[:8]
-        mazos.append(datos)
+            mazos.append(mazo_limpio)
 
-    guardar_mazos_disco(mazos)
-    return jsonify(datos)
+        guardar_mazos_disco(mazos)
+
+    return jsonify(mazo_limpio)
 
 
 @app.route("/api/decks/<deck_id>", methods=["DELETE"])
 def eliminar_deck(deck_id):
-    mazos = [m for m in cargar_mazos() if m.get("id") != deck_id]
-    guardar_mazos_disco(mazos)
+    with LOCK_DECKS:
+        if os.path.exists(DECKS_FILE):
+            try:
+                with open(DECKS_FILE, "r", encoding="utf-8") as f:
+                    mazos = json.load(f)
+                    if not isinstance(mazos, list):
+                        mazos = []
+            except Exception:
+                mazos = []
+        else:
+            mazos = []
+
+        mazos = [m for m in mazos if m.get("id") != deck_id]
+        guardar_mazos_disco(mazos)
+
     return jsonify({"ok": True})
 
 
-# --- ENDPOINT DEL JUEZ IA + ARQUITECTO DE MAZOS ---
 @app.route("/api/juez", methods=["POST"])
 def consultar_juez():
-    datos = request.json or {}
+    datos = request.get_json(silent=True) or {}
     juego = datos.get("juego", "yugioh")
+    if juego not in JUEGOS_VALIDOS:
+        juego = "yugioh"
     modo = datos.get("modo", "ruling")
-    pregunta = datos.get("pregunta", "").strip()
-    contexto_cartas = datos.get("contexto_cartas", "")
+    pregunta = str(datos.get("pregunta", "")).strip()
+    contexto_cartas = str(datos.get("contexto_cartas", ""))[:6000]
 
     if not pregunta:
         return jsonify({"respuesta": "Escribí tu consulta o las cartas base para que pueda ayudarte."}), 400
@@ -759,13 +817,14 @@ def consultar_juez():
     return jsonify(llamar_motor_ia(system_prompt, pregunta, max_tokens=900))
 
 
-# --- ENDPOINT DEL COACH IA DE MAZOS ---
 @app.route("/api/analizar_mazo", methods=["POST"])
 def analizar_mazo():
-    datos = request.json or {}
+    datos = request.get_json(silent=True) or {}
     juego = datos.get("juego", "yugioh")
-    nombre_mazo = datos.get("nombre", "Mi Mazo")
-    lista_mazo = datos.get("lista_mazo", "")
+    if juego not in JUEGOS_VALIDOS:
+        juego = "yugioh"
+    nombre_mazo = str(datos.get("nombre", "Mi Mazo")).strip()
+    lista_mazo = str(datos.get("lista_mazo", "")).strip()
 
     if not lista_mazo:
         return jsonify({"respuesta": "Agregá cartas a tu mazo primero para que el Coach IA pueda analizarlo."}), 400
@@ -783,12 +842,11 @@ def analizar_mazo():
     return jsonify(llamar_motor_ia(system_prompt, user_prompt, max_tokens=1100))
 
 
-# --- ENDPOINT PARA IMPORTAR ARCHIVOS .YDK DE YU-GI-OH! ---
 @app.route("/api/importar_ydk", methods=["POST"])
 def importar_ydk():
-    datos = request.json or {}
-    contenido = datos.get("contenido", "")
-    if not contenido:
+    datos = request.get_json(silent=True) or {}
+    contenido = str(datos.get("contenido", ""))
+    if not contenido.strip():
         return jsonify({"error": "Archivo vacío"}), 400
 
     main_ids = []
@@ -843,10 +901,82 @@ def importar_ydk():
     return jsonify({"main": main_armado, "secondary": extra_armado, "side": side_armado})
 
 
-# --- ENDPOINT DE BÚSQUEDA AVANZADA MULTI-TCG (TEXTO + FILTROS NATIVOS) ---
+def _parsear_paginas_vanguard(pages, filtro_clan="", filtro_grado="", filtro_tipo=""):
+    cartas_vg = []
+    for page_id, p in pages.items():
+        revs = p.get("revisions", [])
+        if not revs:
+            continue
+        wikitext = revs[0].get("slots", {}).get("main", {}).get("*", "") or revs[0].get("*", "")
+        if "CardTable" not in wikitext and "| grade" not in wikitext.lower():
+            continue
+
+        img = p.get("thumbnail", {}).get("source") or p.get("original", {}).get("source") or ""
+        if not img:
+            continue
+
+        grado_num = a_entero(extraer_campo_wiki(r"\|\s*grade\s*=\s*(\d+)", wikitext))
+        if filtro_grado and str(grado_num) != filtro_grado:
+            continue
+
+        clan = extraer_campo_wiki(r"\|\s*clan\s*=\s*([^\n|]+)", wikitext)
+        nacion = extraer_campo_wiki(r"\|\s*nation\s*=\s*([^\n|]+)", wikitext)
+        if filtro_clan:
+            fl = filtro_clan.lower()
+            if fl not in clan.lower() and fl not in nacion.lower() and fl not in wikitext.lower():
+                continue
+
+        if filtro_tipo and filtro_tipo.lower() not in wikitext.lower():
+            continue
+
+        poder_num = a_entero(extraer_campo_wiki(r"\|\s*power\s*=\s*(\d+)", wikitext))
+        etiqueta_faccion = " / ".join([x for x in (nacion, clan) if x])
+
+        rareza_raw = extraer_campo_wiki(r"\|\s*rarity\s*=\s*([^\n|]+)", wikitext)
+        if not rareza_raw:
+            m_rar = re.search(r"\b(DSR|LSR|FFR|SEC|SP|VR|GR|OR|RRR|RR|PR|R|C)\b", wikitext)
+            rareza_raw = m_rar.group(1) if m_rar else "C"
+        r_lbl, r_rk = normalizar_rareza("vanguard", rareza_raw.split(",")[0].strip())
+
+        efecto = ""
+        m_ef = re.search(r"\|\s*effect\s*=\s*(.*?)(?=\n\|\s*[a-zA-Z_]+\s*=|\n\}\})", wikitext, re.IGNORECASE | re.DOTALL)
+        if m_ef:
+            efecto = m_ef.group(1).strip()
+            efecto = re.sub(r"\[\[([^|\]]+\|)?([^\]]+)\]\]", r"\2", efecto)
+            efecto = re.sub(r"\{\{[^}|]+\|([^}]+)\}\}", r"[\1]", efecto)
+            efecto = re.sub(r"\{\{([^}]+)\}\}", r"[\1]", efecto)
+            efecto = re.sub(r"'''?", "", efecto)
+            efecto = re.sub(r"<br\s*/?>", "\n", efecto, flags=re.IGNORECASE)
+            efecto = re.sub(r"<[^>]+>", "", efecto).strip()
+
+        titulo = p.get("title", "")
+        cartas_vg.append({
+            "id": f"CFV_{page_id}",
+            "raw_id": str(page_id),
+            "name": titulo,
+            "game": "vanguard",
+            "zone": "secondary" if grado_num >= 4 else "main",
+            "category": f"Grado {grado_num}",
+            "cost": grado_num,
+            "power": poder_num,
+            "price": obtener_precio_tcg("vanguard", titulo),
+            "rarity": r_lbl,
+            "rarity_rank": r_rk,
+            "ban_status": "Unlimited",
+            "type_line": f"Grade {grado_num}" + (f" / {etiqueta_faccion}" if etiqueta_faccion else ""),
+            "desc": efecto or "No effect text.",
+            "image": img
+        })
+    return cartas_vg
+
+
+# --- ENDPOINT DE BÚSQUEDA MULTI-TCG CON FILTROS AVANZADOS ---
 @app.route("/api/buscar")
 def buscar():
-    juego = request.args.get("juego", "yugioh")
+    juego = request.args.get("juego", "yugioh").strip().lower()
+    if juego not in JUEGOS_VALIDOS:
+        return jsonify([])
+
     nombre = request.args.get("q", "").strip()
     f1 = request.args.get("f1", "").strip()
     f2 = request.args.get("f2", "").strip()
@@ -859,9 +989,9 @@ def buscar():
     cartas = []
 
     try:
-        # 1. YU-GI-OH! (f1=Atributo, f2=Raza, f3=Tipo Carta, f4=Nivel/Rank/Link)
+        # 1. YU-GI-OH! (f1=Atributo, f2=Raza/Tipo, f3=Nivel/Rango, f4=Arquetipo)
         if juego == "yugioh":
-            params = {"num": 40, "offset": 0}
+            params = {}
             if nombre:
                 params["fname"] = nombre
             if f1:
@@ -869,24 +999,22 @@ def buscar():
             if f2:
                 params["race"] = f2
             if f3:
-                params["type"] = f3
+                params["level"] = f3
             if f4:
-                if f3 == "Link Monster":
-                    params["link"] = f4
-                else:
-                    params["level"] = f4
+                params["archetype"] = f4
 
-            r = requests.get(
-                "https://db.ygoprodeck.com/api/v7/cardinfo.php",
-                params=params,
-                headers=HEADERS,
-                timeout=12
-            )
+            r = requests.get("https://db.ygoprodeck.com/api/v7/cardinfo.php", params=params, headers=HEADERS, timeout=12)
+
+            if r.status_code != 200 and f4:
+                params.pop("archetype", None)
+                params["fname"] = f"{nombre} {f4}".strip()
+                r = requests.get("https://db.ygoprodeck.com/api/v7/cardinfo.php", params=params, headers=HEADERS, timeout=12)
+
             if r.status_code == 200:
                 for c in r.json().get("data", [])[:40]:
                     cartas.append(formatear_carta_yugioh(c, usar_cache_img=False))
 
-        # 2. DIGIMON TCG (f1=Color, f2=Tipo, f3=Nivel)
+        # 2. DIGIMON TCG (f1=Color, f2=Tipo, f3=Nivel, f4=Digi-Type o Efecto)
         elif juego == "digimon":
             params = {"series": "Digimon Card Game"}
             if nombre:
@@ -895,67 +1023,64 @@ def buscar():
                 params["color"] = f1
             if f2:
                 params["type"] = f2
-            if f3:
-                params["level"] = f3
-
-            r = requests.get(
-                "https://digimoncard.io/api-public/search.php",
-                params=params,
-                headers=HEADERS,
-                timeout=12
-            )
-            if r.status_code == 200:
-                data = r.json()
-                if isinstance(data, list):
-                    for idx, c in enumerate(data[:40]):
-                        codigo = c.get("cardnumber") or c.get("id") or f"unk_{idx}"
-                        img = c.get("image_url") or f"https://images.digimoncard.io/images/cards/{codigo}.jpg"
-                        tipo = c.get("type", "Digimon")
-                        nom = c.get("name", "Digimon")
-                        r_lbl, r_rk = normalizar_rareza("digimon", c.get("cardrarity") or c.get("rarity") or "Common")
-                        cartas.append({
-                            "id": f"DGM_{codigo}",
-                            "raw_id": str(codigo),
-                            "name": nom,
-                            "game": "digimon",
-                            "zone": "secondary" if tipo == "Digi-Egg" else "main",
-                            "category": tipo,
-                            "cost": a_entero(c.get("level") or c.get("play_cost")),
-                            "power": a_entero(c.get("dp")),
-                            "price": obtener_precio_tcg("digimon", nom, codigo),
-                            "rarity": r_lbl,
-                            "rarity_rank": r_rk,
-                            "ban_status": "Unlimited",
-                            "type_line": f"{tipo} / {c.get('color', '')} (Lv.{c.get('level', '-')})",
-                            "desc": c.get("maineffect") or c.get("soureeffect") or "No effect",
-                            "image": img
-                        })
-
-        # 3. MAGIC: THE GATHERING (f1=Color, f2=Tipo, f3=CMC, f4=Rareza)
-        elif juego == "magic":
-            partes_q = []
-            if nombre:
-                partes_q.append(nombre)
-            if f1:
-                if f1 == "M":
-                    partes_q.append("c>=2")
-                elif f1 == "C":
-                    partes_q.append("c:c")
-                else:
-                    partes_q.append(f"c:{f1}")
-            if f2:
-                partes_q.append(f"t:{f2}")
-            if f3:
-                if f3 == "7+":
-                    partes_q.append("cmc>=7")
-                else:
-                    partes_q.append(f"cmc={f3}")
+            elif f3 and not (nombre or f1 or f4):
+                params["type"] = "Digimon"
             if f4:
-                partes_q.append(f"r:{f4}")
+                params["digitype"] = f4
+
+            r = requests.get("https://digimoncard.io/api-public/search.php", params=params, headers=HEADERS, timeout=14)
+            data = r.json() if r.status_code == 200 else []
+
+            if (not isinstance(data, list) or not data) and f4:
+                params.pop("digitype", None)
+                params["desc"] = f4
+                r = requests.get("https://digimoncard.io/api-public/search.php", params=params, headers=HEADERS, timeout=14)
+                data = r.json() if r.status_code == 200 else []
+
+            if isinstance(data, list):
+                if f3:
+                    data = [c for c in data if str(c.get("level") or "") == f3]
+                for idx, c in enumerate(data[:40]):
+                    codigo = c.get("cardnumber") or c.get("id") or f"unk_{idx}"
+                    img = c.get("image_url") or f"https://images.digimoncard.io/images/cards/{codigo}.jpg"
+                    tipo = c.get("type", "Digimon")
+                    nom = c.get("name", "Digimon")
+                    r_lbl, r_rk = normalizar_rareza("digimon", c.get("cardrarity") or c.get("rarity") or "Common")
+                    cartas.append({
+                        "id": f"DGM_{codigo}",
+                        "raw_id": str(codigo),
+                        "name": nom,
+                        "game": "digimon",
+                        "zone": "secondary" if tipo == "Digi-Egg" else "main",
+                        "category": tipo,
+                        "cost": a_entero(c.get("level") or c.get("play_cost")),
+                        "power": a_entero(c.get("dp")),
+                        "price": obtener_precio_tcg("digimon", nom, codigo),
+                        "rarity": r_lbl,
+                        "rarity_rank": r_rk,
+                        "ban_status": "Unlimited",
+                        "type_line": f"{tipo} / {c.get('color', '')} (Lv.{c.get('level', '-')})",
+                        "desc": c.get("maineffect") or c.get("soureeffect") or "No effect",
+                        "image": img
+                    })
+
+        # 3. MAGIC: THE GATHERING (f1=Color, f2=Tipo, f3=CMC, f4=Tribu/Keyword)
+        elif juego == "magic":
+            partes = []
+            if nombre:
+                partes.append(nombre)
+            if f1:
+                partes.append(f"c:{f1.lower()}")
+            if f2:
+                partes.append(f"t:{f2.lower()}")
+            if f3:
+                partes.append("mv>=6" if f3 == "6+" else f"mv={f3}")
+            if f4:
+                partes.append(f'(t:"{f4}" OR o:"{f4}")')
 
             r = requests.get(
                 "https://api.scryfall.com/cards/search",
-                params={"q": " ".join(partes_q)},
+                params={"q": " ".join(partes)},
                 headers=HEADERS,
                 timeout=12
             )
@@ -1005,140 +1130,71 @@ def buscar():
                         "image": img
                     })
 
-        # 4. CARDFIGHT!! VANGUARD (f1=Nación/Clan, f2=Grado, f3=Unidad)
+        # 4. CARDFIGHT!! VANGUARD (f1=Nación/Clan, f2=Grado, f3=Tipo, f4=Arquetipo/Raza)
         elif juego == "vanguard":
-            incluir_zero = "zero" in nombre.lower()
-            vistos = set()
+            base_params = {
+                "action": "query",
+                "format": "json",
+                "prop": "pageimages|revisions",
+                "piprop": "thumbnail|original",
+                "pithumbsize": 300,
+                "rvprop": "content",
+                "rvslots": "main"
+            }
 
-            # Caso A: Exploración pura por categoría (ej: todas las cartas Murakumo o Dragon Empire)
-            if not nombre and (f1 or (f2 and not f1)):
-                categoria_objetivo = f"Category:{f1}" if f1 else f"Category:Grade {f2}"
-                gcm_continue = None
-                for _ in range(3):
-                    params_cat = {
-                        "action": "query",
-                        "format": "json",
-                        "generator": "categorymembers",
-                        "gcmtitle": categoria_objetivo,
-                        "gcmnamespace": 0,
-                        "gcmlimit": 45,
-                        "prop": "pageimages|revisions",
-                        "piprop": "thumbnail|original",
-                        "pithumbsize": 300,
-                        "rvprop": "content",
-                        "rvslots": "main"
-                    }
-                    if gcm_continue:
-                        params_cat["gcmcontinue"] = gcm_continue
-
-                    r_cat = requests.get(
-                        "https://cardfight.fandom.com/api.php",
-                        params=params_cat,
-                        headers=HEADERS_BROWSER,
-                        timeout=15
-                    )
-                    if r_cat.status_code != 200:
-                        break
-                    data_cat = r_cat.json()
-                    pages = data_cat.get("query", {}).get("pages", {})
-                    cartas.extend(_parsear_paginas_vanguard(pages, f2, f3, incluir_zero, vistos))
-                    if len(cartas) >= 35:
-                        break
-                    gcm_continue = data_cat.get("continue", {}).get("gcmcontinue")
-                    if not gcm_continue:
-                        break
-                cartas = cartas[:40]
-
-            # Caso B: Búsqueda por texto combinada con Clan/Nación y/o Grado
+            if f1 and not any([nombre, f2, f3, f4]):
+                params_cat = {
+                    **base_params,
+                    "generator": "categorymembers",
+                    "gcmtitle": f"Category:{f1}",
+                    "gcmnamespace": 0,
+                    "gcmtype": "page",
+                    "gcmlimit": 50
+                }
+                r_wiki = requests.get("https://cardfight.fandom.com/api.php", params=params_cat, headers=HEADERS_BROWSER, timeout=15)
+                if r_wiki.status_code == 200:
+                    pages = r_wiki.json().get("query", {}).get("pages", {})
+                    cartas = _parsear_paginas_vanguard(pages, filtro_clan="", filtro_grado=f2, filtro_tipo=f3)[:40]
             else:
                 partes_vg = []
                 if nombre:
                     partes_vg.append(nombre)
+                if f4:
+                    partes_vg.append(f4)
                 if f1:
                     partes_vg.append(f'incategory:"{f1}"')
                 if f2:
-                    partes_vg.append(f'incategory:"Grade {f2}"')
+                    partes_vg.append(f'"Grade {f2}"')
                 if f3:
                     partes_vg.append(f'"{f3}"')
 
-                r_wiki = requests.get(
-                    "https://cardfight.fandom.com/api.php",
-                    params={
-                        "action": "query",
-                        "format": "json",
-                        "generator": "search",
-                        "gsrsearch": " ".join(partes_vg),
-                        "gsrlimit": 40,
-                        "gsrnamespace": 0,
-                        "prop": "pageimages|revisions",
-                        "piprop": "thumbnail|original",
-                        "pithumbsize": 300,
-                        "rvprop": "content",
-                        "rvslots": "main"
-                    },
-                    headers=HEADERS_BROWSER,
-                    timeout=15
-                )
+                params_sr = {
+                    **base_params,
+                    "generator": "search",
+                    "gsrsearch": " ".join(partes_vg),
+                    "gsrlimit": 45,
+                    "gsrnamespace": 0
+                }
+                r_wiki = requests.get("https://cardfight.fandom.com/api.php", params=params_sr, headers=HEADERS_BROWSER, timeout=15)
                 if r_wiki.status_code == 200:
                     pages = r_wiki.json().get("query", {}).get("pages", {})
-                    cartas = _parsear_paginas_vanguard(pages, f2, f3, incluir_zero, vistos)[:40]
+                    cartas = _parsear_paginas_vanguard(pages, filtro_clan=f1, filtro_grado=f2, filtro_tipo=f3)[:40]
 
-        # 5. FINAL FANTASY TCG (f1=Elemento, f2=Tipo, f3=Costo CP, f4=Rareza)
+                if not cartas and f1:
+                    texto_fb = " ".join([x for x in (nombre, f4, f1, f"Grade {f2}" if f2 else "", f3) if x])
+                    params_sr["gsrsearch"] = texto_fb
+                    r_wiki = requests.get("https://cardfight.fandom.com/api.php", params=params_sr, headers=HEADERS_BROWSER, timeout=15)
+                    if r_wiki.status_code == 200:
+                        pages = r_wiki.json().get("query", {}).get("pages", {})
+                        cartas = _parsear_paginas_vanguard(pages, filtro_clan=f1, filtro_grado=f2, filtro_tipo=f3)[:40]
+
+        # 5. FINAL FANTASY TCG (f1=Elemento, f2=Tipo, f3=Costo, f4=Juego FF / Job)
         elif juego == "fftcg":
-            global MEMORIA_FFTCG
-            if not MEMORIA_FFTCG:
-                ruta_ff = os.path.join(CACHE_DIR, "fftcg_cards_sqex.json")
-                if os.path.exists(ruta_ff):
-                    try:
-                        with open(ruta_ff, "r", encoding="utf-8") as f:
-                            data_ff = json.load(f)
-                            MEMORIA_FFTCG = data_ff.get("cards", []) if isinstance(data_ff, dict) else data_ff
-                    except Exception:
-                        MEMORIA_FFTCG = []
-
-                if not MEMORIA_FFTCG:
-                    payload_sqex = {
-                        "language": "en", "text": "", "type": [], "element": [],
-                        "cost": [], "rarity": [], "power": [], "category_1": [],
-                        "set": [], "multicard": "", "ex_burst": "", "code": "",
-                        "special": "", "exactmatch": 0
-                    }
-                    headers_sqex = {
-                        **HEADERS_BROWSER,
-                        "Content-Type": "application/json",
-                        "X-Requested-With": "XMLHttpRequest",
-                        "Referer": "https://fftcg.square-enix-games.com/en/card-browser"
-                    }
-                    try:
-                        r_ff = requests.post(
-                            "https://fftcg.square-enix-games.com/en/get-cards",
-                            json=payload_sqex,
-                            headers=headers_sqex,
-                            timeout=30
-                        )
-                        if r_ff.status_code == 200:
-                            data_ff = r_ff.json()
-                            MEMORIA_FFTCG = data_ff.get("cards", []) if isinstance(data_ff, dict) else data_ff
-                            if MEMORIA_FFTCG:
-                                with open(ruta_ff, "w", encoding="utf-8") as f:
-                                    json.dump(data_ff, f)
-                    except Exception as e_ff:
-                        print(f"[FFTCG] Error Square Enix: {e_ff}")
-
-                if not MEMORIA_FFTCG:
-                    try:
-                        r_ffd = requests.get("https://ffdecks.com/api/cards/basic", headers=HEADERS_BROWSER, timeout=20)
-                        if r_ffd.status_code == 200:
-                            data_ff = r_ffd.json()
-                            MEMORIA_FFTCG = data_ff.get("cards", []) if isinstance(data_ff, dict) else data_ff
-                            if MEMORIA_FFTCG:
-                                with open(ruta_ff, "w", encoding="utf-8") as f:
-                                    json.dump(data_ff, f)
-                    except Exception as e_ffd:
-                        print(f"[FFTCG] Error FFDecks: {e_ffd}")
-
+            base_ff = cargar_base_fftcg()
             termino_low = nombre.lower()
-            for c in MEMORIA_FFTCG:
+            f1_low, f2_low, f4_low = f1.lower(), f2.lower(), f4.lower()
+
+            for c in base_ff:
                 nombre_carta = c.get("name_en") or c.get("name") or ""
                 if termino_low and termino_low not in nombre_carta.lower():
                     continue
@@ -1146,26 +1202,26 @@ def buscar():
                 elementos = c.get("element") or c.get("elements") or []
                 if isinstance(elementos, str):
                     elementos = [elementos]
-                if f1 and not any(f1.lower() in str(el).lower() for el in elementos):
+                if f1_low and not any(f1_low in str(el).lower() for el in elementos):
                     continue
 
                 tipo_ff = c.get("type_en") or c.get("type") or "Forward"
-                if f2 and f2.lower() not in tipo_ff.lower():
+                if f2_low and f2_low not in tipo_ff.lower():
                     continue
 
                 costo_ff = a_entero(c.get("cost"))
                 if f3:
-                    if f3 == "7+":
-                        if costo_ff < 7:
-                            continue
-                    elif costo_ff != a_entero(f3):
+                    if f3 == "6+" and costo_ff < 6:
+                        continue
+                    elif f3 != "6+" and str(costo_ff) != f3:
                         continue
 
-                codigo = c.get("code") or c.get("serial_number") or "FF"
-                rareza_ff = str(c.get("rarity") or (codigo[-1] if codigo and codigo[-1].isalpha() else "C")).strip()
-                if f4 and rareza_ff.upper() != f4.upper():
+                texto_ef = c.get("text_en") or c.get("abilities") or ""
+                cat_juego = f"{c.get('category_1', '')} {c.get('category_2', '')} {c.get('category', '')} {c.get('job_en', '')} {c.get('job', '')}"
+                if f4_low and f4_low not in cat_juego.lower() and f4_low not in texto_ef.lower():
                     continue
 
+                codigo = c.get("code") or c.get("serial_number") or "FF"
                 imgs = c.get("images", {})
                 img = ""
                 if isinstance(imgs, dict):
@@ -1174,11 +1230,12 @@ def buscar():
                 elif isinstance(c.get("image"), str):
                     img = c.get("image")
 
-                texto_ef = c.get("text_en") or c.get("abilities") or ""
-                texto_ef = re.sub(r"\[\[br\]\]", "\n", texto_ef, flags=re.IGNORECASE)
-                texto_ef = re.sub(r"\[\[/?[^\]]+\]\]", "", texto_ef).strip()
+                texto_limpio = re.sub(r"\[\[br\]\]", "\n", texto_ef, flags=re.IGNORECASE)
+                texto_limpio = re.sub(r"\[\[/?[^\]]+\]\]", "", texto_limpio).strip()
 
+                rareza_ff = c.get("rarity") or (codigo[-1] if codigo and codigo[-1].isalpha() else "C")
                 r_lbl, r_rk = normalizar_rareza("fftcg", rareza_ff)
+                cat_vis = c.get("category_1") or c.get("category") or ""
 
                 cartas.append({
                     "id": f"FF_{codigo}",
@@ -1193,14 +1250,14 @@ def buscar():
                     "rarity": r_lbl,
                     "rarity_rank": r_rk,
                     "ban_status": "Unlimited",
-                    "type_line": f"{tipo_ff} / {', '.join(elementos)}",
-                    "desc": texto_ef,
+                    "type_line": f"{tipo_ff} / {', '.join(elementos)}" + (f" ({cat_vis})" if cat_vis else ""),
+                    "desc": texto_limpio,
                     "image": img
                 })
                 if len(cartas) >= 40:
                     break
 
-        # 6. FLESH AND BLOOD (f1=Clase/Talento, f2=Tipo, f3=Pitch, f4=Costo)
+        # 6. FLESH AND BLOOD (f1=Clase/Talento, f2=Tipo, f3=Pitch, f4=Keyword/Texto)
         elif juego == "fab":
             global MEMORIA_FAB
             if not MEMORIA_FAB:
@@ -1214,35 +1271,34 @@ def buscar():
                 )
 
             termino_low = nombre.lower()
+            f1_low, f2_low, f4_low = f1.lower(), f2.lower(), f4.lower()
+
             for c in MEMORIA_FAB:
                 nom_base = c.get("name", "")
                 if termino_low and termino_low not in nom_base.lower():
                     continue
 
                 tipos = c.get("types", [])
-                tipos_low = [str(t).lower() for t in tipos]
-                if f1 and f1.lower() not in tipos_low:
+                tipos_low = [t.lower() for t in tipos]
+                if f1_low and f1_low not in tipos_low:
                     continue
-                if f2 and f2.lower() not in tipos_low:
+                if f2_low and f2_low not in tipos_low:
                     continue
 
-                pitch = str(c.get("pitch", "")).strip()
+                pitch = str(c.get("pitch") or "")
                 if f3 and pitch != f3:
                     continue
 
-                costo_raw = str(c.get("cost", "")).strip()
-                costo_num = a_entero(costo_raw)
-                if f4:
-                    if f4 == "4+":
-                        if costo_num < 4:
-                            continue
-                    elif costo_raw != f4:
-                        continue
+                texto_fab = c.get("functional_text_plain", "")
+                kws = " ".join(c.get("card_keywords", []) or [])
+                if f4_low and f4_low not in texto_fab.lower() and f4_low not in kws.lower():
+                    continue
 
                 printings = c.get("printings", [])
                 img = next((p.get("image_url") for p in printings if p.get("image_url")), "")
                 if not img:
                     continue
+
                 codigo = c.get("unique_id", "FAB")
                 es_sec = any(t in tipos for t in ["Hero", "Weapon", "Equipment"])
 
@@ -1259,14 +1315,14 @@ def buscar():
                     "game": "fab",
                     "zone": "secondary" if es_sec else "main",
                     "category": tipos[0] if tipos else "Action",
-                    "cost": costo_num,
+                    "cost": a_entero(c.get("cost")),
                     "power": a_entero(c.get("power")),
                     "price": obtener_precio_tcg("fab", nom_base, codigo, pitch),
                     "rarity": mejor_rareza[0],
                     "rarity_rank": mejor_rareza[1],
                     "ban_status": "Unlimited",
                     "type_line": ", ".join(tipos),
-                    "desc": c.get("functional_text_plain", ""),
+                    "desc": texto_fab,
                     "image": img
                 })
                 if len(cartas) >= 40:
@@ -1275,8 +1331,13 @@ def buscar():
     except Exception as e:
         print(f"Error en búsqueda de {juego}: {e}")
 
-    return jsonify(cartas)
+    resp = make_response(jsonify(cartas))
+    if juego in TCGCSV_CATEGORIAS and esta_sincronizando_precios(juego):
+        resp.headers["X-Precios-Sincronizando"] = "true"
+    return resp
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    debug_activo = os.getenv("FLASK_DEBUG", "true").lower() == "true"
+    puerto = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=puerto, debug=debug_activo)

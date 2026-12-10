@@ -15,6 +15,7 @@
             --acento-sec: #457b9d;
             --verde: #2a9d8f;
             --violeta: #7c3aed;
+            --ambar: #f59e0b;
             --texto: #f1faee;
             --gris: #8d99ae;
         }
@@ -26,8 +27,12 @@
             padding: 12px 20px; display: flex; justify-content: space-between; align-items: center;
             position: sticky; top: 0; z-index: 100; flex-wrap: wrap; gap: 10px;
         }
-        .logo { font-weight: 800; font-size: 18px; color: var(--acento); display: flex; align-items: center; gap: 10px; }
+        .logo { font-weight: 800; font-size: 18px; color: var(--acento); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .mazo-activo-badge { background: #222733; padding: 5px 12px; border-radius: 20px; font-size: 13px; color: var(--gris); }
+        .badge-sin-guardar {
+            display: none; background: rgba(245, 158, 11, 0.16); color: var(--ambar);
+            border: 1px solid var(--ambar); padding: 3px 9px; border-radius: 14px; font-size: 11px; font-weight: 700;
+        }
         .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
         .nav-btn {
             background: transparent; border: 1px solid var(--borde); color: var(--texto);
@@ -38,15 +43,17 @@
         .vista { display: none; padding: 20px; max-width: 1440px; margin: 0 auto; }
         .vista.activa { display: block; }
 
-        select, input, button {
+        select, input, button, textarea {
             padding: 9px 12px; border-radius: 6px; border: 1px solid var(--borde);
             background: #12141a; color: var(--texto); font-size: 14px;
         }
         button { cursor: pointer; }
+        button:disabled { opacity: 0.6; cursor: not-allowed; }
         button.btn-primario { background: var(--acento); border: none; font-weight: bold; }
         button.btn-secundario { background: var(--acento-sec); border: none; font-weight: bold; }
         button.btn-verde { background: var(--verde); border: none; font-weight: bold; }
         button.btn-violeta { background: var(--violeta); border: none; font-weight: bold; }
+        button.btn-pendiente { box-shadow: 0 0 0 2px var(--ambar); }
 
         /* MIS MAZOS */
         .crear-mazo-box {
@@ -83,7 +90,7 @@
             gap: 10px; max-height: 68vh; overflow-y: auto; padding-right: 4px;
         }
         .grilla-mazo {
-            display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
             gap: 8px; min-height: 105px; background: #12141a; padding: 10px; border-radius: 8px; margin-bottom: 14px;
         }
         .carta-item {
@@ -91,7 +98,7 @@
             cursor: pointer; position: relative; border: 1px solid transparent; transition: transform 0.12s;
         }
         .carta-item:hover { transform: scale(1.04); border-color: var(--acento); }
-        .carta-item img { width: 100%; border-radius: 4px; display: block; }
+        .carta-item img { width: 100%; border-radius: 4px; display: block; aspect-ratio: 59 / 86; object-fit: cover; background: #1b202b; }
         .carta-item p { font-size: 11px; margin: 4px 0 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
         /* INSIGNIAS SOBRE LA CARTA */
@@ -109,7 +116,7 @@
             box-shadow: 0 2px 4px rgba(0,0,0,0.6); pointer-events: none;
         }
         .badge-ban {
-            position: absolute; top: 5px; left: 5px; background: #f59e0b;
+            position: absolute; top: 5px; left: 5px; background: var(--ambar);
             color: #000; font-weight: 900; font-size: 10px; padding: 2px 5px; border-radius: 4px;
             box-shadow: 0 2px 4px rgba(0,0,0,0.6); pointer-events: none;
         }
@@ -164,6 +171,21 @@
         .modal-contenido img { width: 200px; border-radius: 8px; margin: 0 auto; object-fit: contain; }
         .modal-info { flex: 1; min-width: 240px; }
         .modal-desc { background: #12141a; padding: 10px; border-radius: 6px; font-size: 13px; line-height: 1.45; max-height: 180px; overflow-y: auto; white-space: pre-wrap; }
+
+        /* TOASTS */
+        .toast-container {
+            position: fixed; bottom: 20px; right: 20px; z-index: 999;
+            display: flex; flex-direction: column; gap: 8px; max-width: 360px; pointer-events: none;
+        }
+        .toast {
+            background: var(--panel); color: var(--texto); border: 1px solid var(--borde);
+            border-left: 4px solid var(--acento-sec); padding: 11px 14px; border-radius: 8px;
+            font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); animation: toastIn 0.2s ease-out;
+        }
+        .toast.ok { border-left-color: #4ade80; }
+        .toast.warn { border-left-color: var(--ambar); }
+        .toast.error { border-left-color: var(--acento); }
+        @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
     </style>
 </head>
 <body>
@@ -172,6 +194,7 @@
         <div class="logo">
             <span>🃏 Multi-TCG Studio</span>
             <span class="mazo-activo-badge" id="header-mazo-info">Sin mazo activo</span>
+            <span class="badge-sin-guardar" id="badge-sin-guardar">● Sin guardar</span>
         </div>
         <nav class="nav-links">
             <button class="nav-btn activo" id="tab-mazos" onclick="cambiarVista('mazos')">📁 Mis Mazos</button>
@@ -186,7 +209,7 @@
     <section class="vista activa" id="vista-mazos">
         <h2>Crear Nuevo Mazo</h2>
         <div class="crear-mazo-box">
-            <input type="text" id="nuevo-mazo-nombre" placeholder="Nombre del mazo (ej. Tenpai Dragon, Murakumo, Omnimon)..." style="flex:1; min-width:220px;">
+            <input type="text" id="nuevo-mazo-nombre" placeholder="Nombre del mazo (ej. Tenpai Dragon, Murakumo, Omnimon)..." style="flex:1; min-width:220px;" onkeypress="if(event.key==='Enter') crearNuevoMazo()">
             <select id="nuevo-mazo-juego">
                 <option value="yugioh">Yu-Gi-Oh!</option>
                 <option value="digimon">Digimon TCG</option>
@@ -198,7 +221,6 @@
             <button class="btn-primario" onclick="crearNuevoMazo()">+ Crear y Armar Mazo</button>
         </div>
 
-        <h2>Mazos Guardados</h2>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <h2 style="margin:0;">Mazos Guardados</h2>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -214,6 +236,7 @@
                 </select>
             </div>
         </div>
+        <div class="mazos-grid" id="lista-mazos"></div>
     </section>
 
     <!-- VISTA 2: ARMADOR DE MAZO -->
@@ -222,7 +245,7 @@
             <!-- BUSCADOR CON FILTROS NATIVOS POR TCG -->
             <div class="panel-box">
                 <div class="barra-busqueda">
-                    <select id="juego-busqueda" onchange="sincronizarReglas()">
+                    <select id="juego-busqueda" onchange="onCambiarJuegoBuscador()">
                         <option value="yugioh">Yu-Gi-Oh!</option>
                         <option value="digimon">Digimon TCG</option>
                         <option value="magic">Magic: The Gathering</option>
@@ -260,15 +283,15 @@
                 <div class="grilla-cartas" id="resultados-busqueda"></div>
             </div>
 
-            <!-- MAZO ACTUAL AGRUPADO (MAIN + EXTRA + SIDE) -->
+            <!-- MAZO ACTUAL AGRUPADO (MAIN + EXTRA + SIDE + NOTAS) -->
             <div class="panel-box">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-                    <input type="text" id="nombre-mazo-actual" value="Mi Mazo" style="font-weight:bold; font-size:16px; flex:1; min-width:140px;">
+                    <input type="text" id="nombre-mazo-actual" value="Mi Mazo" oninput="mazoActual.name = this.value; marcarCambiosSinGuardar(true); actualizarHeaderMazo();" style="font-weight:bold; font-size:16px; flex:1; min-width:140px;">
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <button class="btn-secundario" onclick="guardarMazoActual()">💾 Guardar</button>
+                        <button class="btn-secundario" id="btn-guardar-mazo" onclick="guardarMazoActual()">💾 Guardar</button>
                         <button class="btn-verde" onclick="ordenarMazoActual()" title="Ordenar por categoría y nivel">⇅ Ordenar</button>
                         <input type="file" id="input-file-ydk" accept=".ydk" style="display:none" onchange="importarArchivoYDK(event)">
-                        <button onclick="document.getElementById('input-file-ydk').click()" title="Cargar archivo .YDK">📥 Importar .YDK</button>
+                        <button id="btn-importar-ydk" onclick="document.getElementById('input-file-ydk').click()" title="Cargar archivo .YDK">📥 Importar .YDK</button>
                         <button onclick="exportarMazoTexto()" title="Copiar lista o descargar .YDK">📤 Exportar</button>
                         <button onclick="vaciarMazoActual()" title="Vaciar mazo">🗑️</button>
                     </div>
@@ -291,9 +314,10 @@
                     <span id="contador-side">0 / 15</span>
                 </div>
                 <div class="grilla-mazo" id="grilla-side-deck" style="min-height:85px;"></div>
+
                 <div style="margin-top:10px;">
                     <label for="notas-mazo-actual" style="font-size:14px; font-weight:bold; display:block; margin-bottom:6px;">📝 Notas de Combos y Sideboard</label>
-                    <textarea id="notas-mazo-actual" rows="3" oninput="mazoActual.notes = this.value" placeholder="Anotá combos clave, qué sidear contra cada mazo o cartas que te faltan..." style="width:100%; padding:9px; border-radius:6px; border:1px solid var(--borde); background:#12141a; color:var(--texto); font-family:inherit; font-size:13px; resize:vertical;"></textarea>
+                    <textarea id="notas-mazo-actual" rows="3" oninput="mazoActual.notes = this.value; marcarCambiosSinGuardar(true);" placeholder="Anotá combos clave, qué sidear contra cada mazo o cartas que te faltan..." style="width:100%; font-family:inherit; font-size:13px; resize:vertical;"></textarea>
                 </div>
             </div>
         </div>
@@ -463,7 +487,7 @@
 
         <div class="duelo-jugadores">
             <div class="lp-box">
-                <input type="text" value="Jugador 1 (Vos)" style="text-align:center; font-weight:bold; font-size:18px; border:none; background:transparent;">
+                <input type="text" id="nombre-j1" value="Jugador 1 (Vos)" oninput="guardarEstadoDueloLocal()" style="text-align:center; font-weight:bold; font-size:18px; border:none; background:transparent;">
                 <div class="lp-numero" id="lp-j1">8000</div>
                 <div class="lp-botones">
                     <button class="btn-verde" onclick="modificarLP(1, 1000)">+1000</button>
@@ -481,7 +505,7 @@
             </div>
 
             <div class="lp-box">
-                <input type="text" value="Jugador 2 (Rival)" style="text-align:center; font-weight:bold; font-size:18px; border:none; background:transparent;">
+                <input type="text" id="nombre-j2" value="Jugador 2 (Rival)" oninput="guardarEstadoDueloLocal()" style="text-align:center; font-weight:bold; font-size:18px; border:none; background:transparent;">
                 <div class="lp-numero" id="lp-j2">8000</div>
                 <div class="lp-botones">
                     <button class="btn-verde" onclick="modificarLP(2, 1000)">+1000</button>
@@ -543,7 +567,18 @@
         <div class="modal-contenido" id="modal-body"></div>
     </div>
 
+    <!-- NOTIFICACIONES TOAST -->
+    <div id="toast-container" class="toast-container"></div>
+
     <script>
+        const PLACEHOLDER_IMG = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="320" viewBox="0 0 220 320">' +
+            '<rect width="220" height="320" rx="12" fill="#1b202b" stroke="#2a2f3d" stroke-width="4"/>' +
+            '<text x="110" y="148" fill="#8d99ae" font-family="Segoe UI,sans-serif" font-size="36" text-anchor="middle">🃏</text>' +
+            '<text x="110" y="185" fill="#8d99ae" font-family="Segoe UI,sans-serif" font-size="14" text-anchor="middle">Sin imagen</text>' +
+            '</svg>'
+        );
+
         const REGLAS = {
             yugioh:   { nombre: "Yu-Gi-Oh!", maxCopias: 3, minMain: 40, maxMain: 60, maxSec: 15, maxSide: 15, labelMain: "Main Deck (40-60)", labelSec: "Extra Deck (0-15)", labelSide: "Side Deck (0-15)" },
             digimon:  { nombre: "Digimon TCG", maxCopias: 4, minMain: 50, maxMain: 50, maxSec: 5, maxSide: 15, labelMain: "Main Deck (50 exactas)", labelSec: "Digi-Egg Deck (0-5)", labelSide: "Side / Reserva (0-15)" },
@@ -566,34 +601,22 @@
             yugioh: `
                 <select id="tcg-f1" onchange="buscarCartas()">
                     <option value="">Atributo: Todos</option>
-                    <option value="DARK">DARK (Oscuridad)</option>
-                    <option value="LIGHT">LIGHT (Luz)</option>
-                    <option value="FIRE">FIRE (Fuego)</option>
-                    <option value="WATER">WATER (Agua)</option>
-                    <option value="EARTH">EARTH (Tierra)</option>
-                    <option value="WIND">WIND (Viento)</option>
+                    <option value="DARK">DARK (Oscuridad)</option><option value="LIGHT">LIGHT (Luz)</option>
+                    <option value="FIRE">FIRE (Fuego)</option><option value="WATER">WATER (Agua)</option>
+                    <option value="EARTH">EARTH (Tierra)</option><option value="WIND">WIND (Viento)</option>
                     <option value="DIVINE">DIVINE (Divino)</option>
                 </select>
                 <select id="tcg-f2" onchange="buscarCartas()">
                     <option value="">Tipo / Raza: Todos</option>
-                    <option value="Dragon">Dragon</option>
-                    <option value="Spellcaster">Spellcaster</option>
-                    <option value="Warrior">Warrior</option>
-                    <option value="Fiend">Fiend</option>
-                    <option value="Machine">Machine</option>
-                    <option value="Zombie">Zombie</option>
-                    <option value="Fairy">Fairy</option>
-                    <option value="Cyberse">Cyberse</option>
-                    <option value="Beast">Beast</option>
-                    <option value="Wyrm">Wyrm</option>
-                    <option value="Psychic">Psychic</option>
-                    <option value="Dinosaur">Dinosaur</option>
-                    <option value="Aqua">Aqua</option>
-                    <option value="Pyro">Pyro</option>
-                    <option value="Thunder">Thunder</option>
-                    <option value="Plant">Plant</option>
-                    <option value="Insect">Insect</option>
-                    <option value="Illusion">Illusion</option>
+                    <option value="Dragon">Dragon</option><option value="Spellcaster">Spellcaster</option>
+                    <option value="Warrior">Warrior</option><option value="Fiend">Fiend</option>
+                    <option value="Machine">Machine</option><option value="Zombie">Zombie</option>
+                    <option value="Fairy">Fairy</option><option value="Cyberse">Cyberse</option>
+                    <option value="Beast">Beast</option><option value="Wyrm">Wyrm</option>
+                    <option value="Psychic">Psychic</option><option value="Dinosaur">Dinosaur</option>
+                    <option value="Aqua">Aqua</option><option value="Pyro">Pyro</option>
+                    <option value="Thunder">Thunder</option><option value="Plant">Plant</option>
+                    <option value="Insect">Insect</option><option value="Illusion">Illusion</option>
                 </select>
                 <select id="tcg-f3" onchange="buscarCartas()">
                     <option value="">Nivel / Rango: Todos</option>
@@ -609,51 +632,37 @@
             digimon: `
                 <select id="tcg-f1" onchange="buscarCartas()">
                     <option value="">Color: Todos</option>
-                    <option value="Red">Rojo (Red)</option>
-                    <option value="Blue">Azul (Blue)</option>
-                    <option value="Yellow">Amarillo (Yellow)</option>
-                    <option value="Green">Verde (Green)</option>
-                    <option value="Black">Negro (Black)</option>
-                    <option value="Purple">Violeta (Purple)</option>
+                    <option value="Red">Rojo (Red)</option><option value="Blue">Azul (Blue)</option>
+                    <option value="Yellow">Amarillo (Yellow)</option><option value="Green">Verde (Green)</option>
+                    <option value="Black">Negro (Black)</option><option value="Purple">Violeta (Purple)</option>
                     <option value="White">Blanco (White)</option>
                 </select>
                 <select id="tcg-f2" onchange="buscarCartas()">
                     <option value="">Tipo: Todos</option>
-                    <option value="Digimon">Digimon</option>
-                    <option value="Tamer">Tamer</option>
-                    <option value="Option">Option</option>
-                    <option value="Digi-Egg">Digi-Egg</option>
+                    <option value="Digimon">Digimon</option><option value="Tamer">Tamer</option>
+                    <option value="Option">Option</option><option value="Digi-Egg">Digi-Egg</option>
                 </select>
                 <select id="tcg-f3" onchange="buscarCartas()">
                     <option value="">Nivel: Todos</option>
-                    <option value="2">Lv. 2 (In-Training)</option>
-                    <option value="3">Lv. 3 (Rookie)</option>
-                    <option value="4">Lv. 4 (Champion)</option>
-                    <option value="5">Lv. 5 (Ultimate)</option>
-                    <option value="6">Lv. 6 (Mega)</option>
-                    <option value="7">Lv. 7 (Ultra)</option>
+                    <option value="2">Lv. 2 (In-Training)</option><option value="3">Lv. 3 (Rookie)</option>
+                    <option value="4">Lv. 4 (Champion)</option><option value="5">Lv. 5 (Ultimate)</option>
+                    <option value="6">Lv. 6 (Mega)</option><option value="7">Lv. 7 (Ultra)</option>
                 </select>
                 <input type="text" id="tcg-f4" placeholder="Rasgo o Efecto (ej: Royal Knight, Blocker)..." onkeypress="if(event.key==='Enter') buscarCartas()">
             `,
             magic: `
                 <select id="tcg-f1" onchange="buscarCartas()">
                     <option value="">Color: Todos</option>
-                    <option value="W">Blanco (White)</option>
-                    <option value="U">Azul (Blue)</option>
-                    <option value="B">Negro (Black)</option>
-                    <option value="R">Rojo (Red)</option>
-                    <option value="G">Verde (Green)</option>
-                    <option value="C">Incoloro (Colorless)</option>
+                    <option value="W">Blanco (White)</option><option value="U">Azul (Blue)</option>
+                    <option value="B">Negro (Black)</option><option value="R">Rojo (Red)</option>
+                    <option value="G">Verde (Green)</option><option value="C">Incoloro (Colorless)</option>
                     <option value="M">Multicolor</option>
                 </select>
                 <select id="tcg-f2" onchange="buscarCartas()">
                     <option value="">Tipo: Todos</option>
-                    <option value="Creature">Criatura (Creature)</option>
-                    <option value="Instant">Instantáneo (Instant)</option>
-                    <option value="Sorcery">Conjuro (Sorcery)</option>
-                    <option value="Enchantment">Encantamiento (Enchantment)</option>
-                    <option value="Artifact">Artefacto (Artifact)</option>
-                    <option value="Planeswalker">Planeswalker</option>
+                    <option value="Creature">Criatura (Creature)</option><option value="Instant">Instantáneo (Instant)</option>
+                    <option value="Sorcery">Conjuro (Sorcery)</option><option value="Enchantment">Encantamiento (Enchantment)</option>
+                    <option value="Artifact">Artefacto (Artifact)</option><option value="Planeswalker">Planeswalker</option>
                     <option value="Land">Tierra (Land)</option>
                 </select>
                 <select id="tcg-f3" onchange="buscarCartas()">
@@ -669,46 +678,32 @@
                 <select id="tcg-f1" onchange="buscarCartas()">
                     <option value="">Nación / Clan: Todos</option>
                     <optgroup label="Naciones (Standard / D Series)">
-                        <option value="Dragon Empire">Dragon Empire</option>
-                        <option value="Dark States">Dark States</option>
-                        <option value="Brandt Gate">Brandt Gate</option>
-                        <option value="Keter Sanctuary">Keter Sanctuary</option>
-                        <option value="Stoicheia">Stoicheia</option>
-                        <option value="Lyrical Monasterio">Lyrical Monasterio</option>
+                        <option value="Dragon Empire">Dragon Empire</option><option value="Dark States">Dark States</option>
+                        <option value="Brandt Gate">Brandt Gate</option><option value="Keter Sanctuary">Keter Sanctuary</option>
+                        <option value="Stoicheia">Stoicheia</option><option value="Lyrical Monasterio">Lyrical Monasterio</option>
                     </optgroup>
                     <optgroup label="Clanes - Dragon Empire">
-                        <option value="Murakumo">Murakumo</option>
-                        <option value="Kagero">Kagero</option>
-                        <option value="Narukami">Narukami</option>
-                        <option value="Nubatama">Nubatama</option>
+                        <option value="Murakumo">Murakumo</option><option value="Kagero">Kagero</option>
+                        <option value="Narukami">Narukami</option><option value="Nubatama">Nubatama</option>
                         <option value="Tachikaze">Tachikaze</option>
                     </optgroup>
                     <optgroup label="Clanes - United Sanctuary">
-                        <option value="Royal Paladin">Royal Paladin</option>
-                        <option value="Shadow Paladin">Shadow Paladin</option>
-                        <option value="Gold Paladin">Gold Paladin</option>
-                        <option value="Oracle Think Tank">Oracle Think Tank</option>
-                        <option value="Angel Feather">Angel Feather</option>
-                        <option value="Genesis">Genesis</option>
+                        <option value="Royal Paladin">Royal Paladin</option><option value="Shadow Paladin">Shadow Paladin</option>
+                        <option value="Gold Paladin">Gold Paladin</option><option value="Oracle Think Tank">Oracle Think Tank</option>
+                        <option value="Angel Feather">Angel Feather</option><option value="Genesis">Genesis</option>
                     </optgroup>
                     <optgroup label="Clanes - Dark Zone">
-                        <option value="Dark Irregulars">Dark Irregulars</option>
-                        <option value="Pale Moon">Pale Moon</option>
-                        <option value="Spike Brothers">Spike Brothers</option>
-                        <option value="Gear Chronicle">Gear Chronicle</option>
+                        <option value="Dark Irregulars">Dark Irregulars</option><option value="Pale Moon">Pale Moon</option>
+                        <option value="Spike Brothers">Spike Brothers</option><option value="Gear Chronicle">Gear Chronicle</option>
                     </optgroup>
                     <optgroup label="Clanes - Star Gate">
-                        <option value="Link Joker">Link Joker</option>
-                        <option value="Nova Grappler">Nova Grappler</option>
+                        <option value="Link Joker">Link Joker</option><option value="Nova Grappler">Nova Grappler</option>
                         <option value="Dimension Police">Dimension Police</option>
                     </optgroup>
                     <optgroup label="Clanes - Magallanica & Zoo">
-                        <option value="Aqua Force">Aqua Force</option>
-                        <option value="Granblue">Granblue</option>
-                        <option value="Bermuda Triangle">Bermuda Triangle</option>
-                        <option value="Megacolony">Megacolony</option>
-                        <option value="Great Nature">Great Nature</option>
-                        <option value="Neo Nectar">Neo Nectar</option>
+                        <option value="Aqua Force">Aqua Force</option><option value="Granblue">Granblue</option>
+                        <option value="Bermuda Triangle">Bermuda Triangle</option><option value="Megacolony">Megacolony</option>
+                        <option value="Great Nature">Great Nature</option><option value="Neo Nectar">Neo Nectar</option>
                     </optgroup>
                 </select>
                 <select id="tcg-f2" onchange="buscarCartas()">
@@ -719,10 +714,8 @@
                 </select>
                 <select id="tcg-f3" onchange="buscarCartas()">
                     <option value="">Tipo de Unidad: Todos</option>
-                    <option value="Normal Unit">Normal Unit</option>
-                    <option value="Trigger Unit">Trigger Unit</option>
-                    <option value="G Unit">G Unit</option>
-                    <option value="Order">Order</option>
+                    <option value="Normal Unit">Normal Unit</option><option value="Trigger Unit">Trigger Unit</option>
+                    <option value="G Unit">G Unit</option><option value="Order">Order</option>
                 </select>
                 <input type="text" id="tcg-f4" placeholder="Arquetipo / Raza (ej: Stealth, Yasuie, Blaster)..." onkeypress="if(event.key==='Enter') buscarCartas()">
             `,
@@ -790,12 +783,65 @@
         let mazoRestanteSimulacion = [];
         let cartaModalActual = null;
         let cartaEnFocoJuez = null;
-        let mazoActual = { id: null, name: "Nuevo Mazo", game: "yugioh", main: [], secondary: [], side: [] };
+        let hayCambiosSinGuardar = false;
+        let mazoActual = { id: null, name: "Nuevo Mazo", game: "yugioh", main: [], secondary: [], side: [], notes: "" };
+
+        // --- UTILIDADES DE SEGURIDAD Y UX ---
+        function escapeHTML(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function escapeJS(str) {
+            return String(str ?? '')
+                .replace(/\\/g, '\\\\')
+                .replace(/'/g, "\\'")
+                .replace(/"/g, '\\"')
+                .replace(/\n/g, '\\n');
+        }
+
+        function formatearTextoIA(texto) {
+            return escapeHTML(texto || '')
+                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+                .replace(/`([^`]+)`/g, '<code style="background:#12141a;padding:1px 5px;border-radius:4px;">$1</code>')
+                .replace(/\n/g, '<br>');
+        }
+
+        function mostrarToast(mensaje, tipo = 'info', duracion = 3200) {
+            const cont = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = `toast ${tipo}`;
+            el.textContent = mensaje;
+            cont.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s';
+                setTimeout(() => el.remove(), 260);
+            }, duracion);
+        }
+
+        function marcarCambiosSinGuardar(estado) {
+            hayCambiosSinGuardar = estado;
+            const badge = document.getElementById('badge-sin-guardar');
+            const btn = document.getElementById('btn-guardar-mazo');
+            if (badge) badge.style.display = estado ? 'inline-block' : 'none';
+            if (btn) btn.classList.toggle('btn-pendiente', estado);
+        }
 
         function asegurarEstructuraMazo() {
             if (!Array.isArray(mazoActual.main)) mazoActual.main = [];
             if (!Array.isArray(mazoActual.secondary)) mazoActual.secondary = [];
             if (!Array.isArray(mazoActual.side)) mazoActual.side = [];
+            if (typeof mazoActual.notes !== 'string') mazoActual.notes = '';
+        }
+
+        function totalCartasEnMazoActual() {
+            asegurarEstructuraMazo();
+            return mazoActual.main.length + mazoActual.secondary.length + mazoActual.side.length;
         }
 
         function cambiarVista(vista) {
@@ -808,10 +854,15 @@
             if (vista === 'mazos') cargarMazosServidor();
         }
 
+        // --- MIS MAZOS ---
         async function cargarMazosServidor() {
-            const res = await fetch('/api/decks');
-            mazosGuardados = await res.json();
-            renderizarListaMazos();
+            try {
+                const res = await fetch('/api/decks');
+                mazosGuardados = await res.json();
+                renderizarListaMazos();
+            } catch (e) {
+                mostrarToast('No se pudieron cargar los mazos guardados.', 'error');
+            }
         }
 
         function renderizarListaMazos() {
@@ -826,29 +877,32 @@
             });
 
             if (!filtrados.length) {
-                cont.innerHTML = `<p style="color:var(--gris);">No hay mazos que coincidan con el filtro.</p>`;
+                cont.innerHTML = `<p style="color:var(--gris);">${mazosGuardados.length ? 'No hay mazos que coincidan con el filtro.' : 'Todavía no tenés mazos guardados. Creá uno arriba para empezar.'}</p>`;
                 return;
             }
 
             cont.innerHTML = filtrados.map(m => {
                 const infoJuego = REGLAS[m.game] || REGLAS.yugioh;
+                const cantMain = Array.isArray(m.main) ? m.main.length : 0;
+                const cantSec = Array.isArray(m.secondary) ? m.secondary.length : 0;
                 const cantSide = Array.isArray(m.side) ? m.side.length : 0;
                 const totalUSD = [...(m.main || []), ...(m.secondary || []), ...(m.side || [])]
                     .reduce((acc, c) => acc + (Number(c.price) || 0), 0);
+                const safeId = escapeHTML(escapeJS(m.id));
                 return `
                     <div class="mazo-card">
                         <div>
-                            <span class="badge-juego">${infoJuego.nombre}</span>
-                            <h3 style="margin:8px 0 4px 0;">${m.name}</h3>
+                            <span class="badge-juego">${escapeHTML(infoJuego.nombre)}</span>
+                            <h3 style="margin:8px 0 4px 0;">${escapeHTML(m.name)}</h3>
                             <p style="color:var(--gris); font-size:13px; margin:4px 0;">
-                                Main: <b>${m.main.length}</b> | Extra: <b>${m.secondary.length}</b> | Side: <b>${cantSide}</b>
+                                Main: <b>${cantMain}</b> | Extra: <b>${cantSec}</b> | Side: <b>${cantSide}</b>
                                 ${totalUSD > 0 ? ` | <b style="color:#4ade80;">$${totalUSD.toFixed(2)}</b>` : ''}
                             </p>
                         </div>
                         <div style="display:flex; gap:8px;">
-                            <button class="btn-primario" style="flex:1;" onclick="abrirMazo('${m.id}')">✏️ Abrir</button>
-                            <button class="btn-secundario" onclick="duplicarMazo('${m.id}')" title="Crear copia para probar cambios">📋 Clonar</button>
-                            <button onclick="borrarMazo('${m.id}')" title="Eliminar">🗑️</button>
+                            <button class="btn-primario" style="flex:1;" onclick="abrirMazo('${safeId}')">✏️ Abrir</button>
+                            <button class="btn-secundario" onclick="duplicarMazo('${safeId}')" title="Crear copia para probar cambios">📋 Clonar</button>
+                            <button onclick="borrarMazo('${safeId}')" title="Eliminar">🗑️</button>
                         </div>
                     </div>
                 `;
@@ -856,29 +910,45 @@
         }
 
         function crearNuevoMazo() {
+            if (hayCambiosSinGuardar && !confirm("Tenés cambios sin guardar en el mazo actual. ¿Querés descartarlos y crear uno nuevo?")) {
+                return;
+            }
             const nombre = document.getElementById('nuevo-mazo-nombre').value.trim() || "Mazo Sin Nombre";
             const juego = document.getElementById('nuevo-mazo-juego').value;
-            mazoActual = { id: null, name: nombre, game: juego, main: [], secondary: [], side: [] };
+            mazoActual = { id: null, name: nombre, game: juego, main: [], secondary: [], side: [], notes: "" };
             document.getElementById('juego-busqueda').value = juego;
             document.getElementById('nombre-mazo-actual').value = nombre;
+            marcarCambiosSinGuardar(false);
             sincronizarReglas();
             cambiarVista('armador');
         }
 
         function abrirMazo(id) {
+            if (hayCambiosSinGuardar && !confirm("Tenés cambios sin guardar en el mazo actual. ¿Querés descartarlos y abrir este mazo?")) {
+                return;
+            }
             const encontrado = mazosGuardados.find(m => m.id === id);
             if (!encontrado) return;
             mazoActual = JSON.parse(JSON.stringify(encontrado));
             asegurarEstructuraMazo();
             document.getElementById('juego-busqueda').value = mazoActual.game;
             document.getElementById('nombre-mazo-actual').value = mazoActual.name;
+            marcarCambiosSinGuardar(false);
             sincronizarReglas();
             cambiarVista('armador');
         }
 
         async function borrarMazo(id) {
-            await fetch(`/api/decks/${id}`, { method: 'DELETE' });
-            cargarMazosServidor();
+            const obj = mazosGuardados.find(m => m.id === id);
+            if (!confirm(`¿Seguro que querés eliminar el mazo "${obj ? obj.name : ''}"?`)) return;
+            try {
+                await fetch(`/api/decks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                if (mazoActual.id === id) mazoActual.id = null;
+                mostrarToast('Mazo eliminado.', 'info');
+                cargarMazosServidor();
+            } catch (e) {
+                mostrarToast('Error al eliminar el mazo.', 'error');
+            }
         }
 
         async function duplicarMazo(id) {
@@ -887,27 +957,61 @@
             const copia = JSON.parse(JSON.stringify(original));
             copia.id = null;
             copia.name = `${original.name} (Copia)`;
-            await fetch('/api/decks', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(copia)
-            });
-            cargarMazosServidor();
+            try {
+                await fetch('/api/decks', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(copia)
+                });
+                mostrarToast(`Copia "${copia.name}" creada.`, 'ok');
+                cargarMazosServidor();
+            } catch (e) {
+                mostrarToast('Error al clonar el mazo.', 'error');
+            }
         }
 
         async function guardarMazoActual() {
             asegurarEstructuraMazo();
             mazoActual.name = document.getElementById('nombre-mazo-actual').value.trim() || "Mi Mazo";
             mazoActual.game = document.getElementById('juego-busqueda').value;
-            const res = await fetch('/api/decks', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(mazoActual)
-            });
-            mazoActual = await res.json();
-            asegurarEstructuraMazo();
-            actualizarHeaderMazo();
-            alert(`Mazo "${mazoActual.name}" guardado con éxito.`);
+            mazoActual.notes = document.getElementById('notas-mazo-actual').value;
+            try {
+                const res = await fetch('/api/decks', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(mazoActual)
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                mazoActual = await res.json();
+                asegurarEstructuraMazo();
+                marcarCambiosSinGuardar(false);
+                actualizarHeaderMazo();
+                mostrarToast(`Mazo "${mazoActual.name}" guardado con éxito.`, 'ok');
+            } catch (e) {
+                mostrarToast('Error al guardar el mazo en el servidor.', 'error');
+            }
+        }
+
+        // --- PROTECCIÓN CONTRA MEZCLA DE TCGs ---
+        function onCambiarJuegoBuscador() {
+            const nuevoJuego = document.getElementById('juego-busqueda').value;
+            if (nuevoJuego !== mazoActual.game && totalCartasEnMazoActual() > 0) {
+                const nombreActual = (REGLAS[mazoActual.game] || REGLAS.yugioh).nombre;
+                const nombreNuevo = (REGLAS[nuevoJuego] || REGLAS.yugioh).nombre;
+                const ok = confirm(
+                    `Tu mazo actual ya tiene cartas de ${nombreActual}.\n\n` +
+                    `¿Querés iniciar un mazo vacío para ${nombreNuevo}?\n` +
+                    `(Si cancelás, seguís editando tu mazo de ${nombreActual} sin perder nada).`
+                );
+                if (!ok) {
+                    document.getElementById('juego-busqueda').value = mazoActual.game;
+                    return;
+                }
+                mazoActual = { id: null, name: `Nuevo Mazo (${nombreNuevo})`, game: nuevoJuego, main: [], secondary: [], side: [], notes: "" };
+                document.getElementById('nombre-mazo-actual').value = mazoActual.name;
+                marcarCambiosSinGuardar(false);
+            }
+            sincronizarReglas();
         }
 
         function renderizarFiltrosTCG(juego) {
@@ -931,11 +1035,14 @@
             const estado = document.getElementById('estado-busqueda');
             estado.innerText = `Solicitando actualización de precios para ${REGLAS[juego].nombre}...`;
             try {
-                const res = await fetch(`/api/precios/sincronizar/${juego}`, { method: 'POST' });
+                const res = await fetch(`/api/precios/sincronizar/${encodeURIComponent(juego)}`, { method: 'POST' });
                 const data = await res.json();
-                estado.innerText = data.mensaje || `💲 Sincronizando precios USD de ${REGLAS[juego].nombre} en segundo plano. Volvé a buscar en unos segundos.`;
+                const msg = data.mensaje || `Sincronizando precios USD de ${REGLAS[juego].nombre} en segundo plano. Volvé a buscar en unos segundos.`;
+                estado.innerText = msg;
+                mostrarToast(msg, 'info', 4000);
             } catch (e) {
                 estado.innerText = 'Error al solicitar actualización de precios.';
+                mostrarToast('Error al solicitar actualización de precios.', 'error');
             }
         }
 
@@ -947,6 +1054,9 @@
             document.getElementById('label-sec-zone').innerText = r.labelSec;
             document.getElementById('label-side-zone').innerText = r.labelSide;
 
+            const btnYdk = document.getElementById('btn-importar-ydk');
+            if (btnYdk) btnYdk.style.display = juego === 'yugioh' ? 'inline-block' : 'none';
+
             UltimosResultados = [];
             ResultadosFiltrados = [];
             document.getElementById('input-q').value = '';
@@ -956,6 +1066,7 @@
             document.getElementById('filtro-categoria').innerHTML = '<option value="TODAS">Categoría: Todas</option>';
             document.getElementById('estado-busqueda').innerText = `Listo para buscar cartas de ${r.nombre}. Podés filtrar directo sin escribir nombre.`;
             document.getElementById('notas-mazo-actual').value = mazoActual.notes || '';
+
             renderizarMazo();
         }
 
@@ -987,16 +1098,28 @@
             estado.innerText = `Buscando en ${REGLAS[juego].nombre}...`;
             cont.innerHTML = '';
 
-            const params = new URLSearchParams({ juego, q, f1, f2, f3, f4 });
-            const res = await fetch(`/api/buscar?${params.toString()}`);
-            UltimosResultados = await res.json();
+            try {
+                const params = new URLSearchParams({ juego, q, f1, f2, f3, f4 });
+                const res = await fetch(`/api/buscar?${params.toString()}`);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
 
-            const categorias = [...new Set(UltimosResultados.map(c => c.category))];
-            const selCat = document.getElementById('filtro-categoria');
-            selCat.innerHTML = `<option value="TODAS">Categoría: Todas (${UltimosResultados.length})</option>` +
-                categorias.map(cat => `<option value="${cat}">${cat}</option>`).join('');
+                const sincronizandoPrecios = res.headers.get('X-Precios-Sincronizando') === 'true';
+                UltimosResultados = await res.json();
 
-            aplicarFiltrosBusqueda();
+                const categorias = [...new Set(UltimosResultados.map(c => c.category))];
+                const selCat = document.getElementById('filtro-categoria');
+                selCat.innerHTML = `<option value="TODAS">Categoría: Todas (${UltimosResultados.length})</option>` +
+                    categorias.map(cat => `<option value="${escapeHTML(cat)}">${escapeHTML(cat)}</option>`).join('');
+
+                aplicarFiltrosBusqueda();
+
+                if (sincronizandoPrecios) {
+                    mostrarToast(`Descargando precios USD de ${REGLAS[juego].nombre} por primera vez. Volvé a buscar en unos segundos.`, 'info', 4500);
+                }
+            } catch (e) {
+                estado.innerText = 'Error al consultar las cartas. Intentá de nuevo.';
+                mostrarToast('Error de red al buscar cartas.', 'error');
+            }
         }
 
         function obtenerEtiquetaBan(ban) {
@@ -1016,7 +1139,7 @@
             ResultadosFiltrados = UltimosResultados.filter(c => cat === 'TODAS' || c.category === cat);
 
             ResultadosFiltrados.sort((a, b) => {
-                if (orden === 'nombre') return a.name.localeCompare(b.name);
+                if (orden === 'nombre') return (a.name || '').localeCompare(b.name || '');
                 if (orden === 'precio_desc') return (b.price || 0) - (a.price || 0);
                 if (orden === 'precio_asc') {
                     const pa = a.price > 0 ? a.price : Infinity;
@@ -1035,32 +1158,42 @@
                 ? `Mostrando ${ResultadosFiltrados.length} cartas. (+) Mazo Principal/Extra | (S) Side Deck.`
                 : 'No se encontraron cartas con esa combinación de filtros.';
 
-            cont.innerHTML = ResultadosFiltrados.map((c, idx) => `
-                <div class="carta-item">
-                    ${obtenerEtiquetaBan(c.ban_status)}
-                    <button class="btn-add-rapido" onclick="event.stopPropagation(); agregarCartaObjeto(ResultadosFiltrados[${idx}], false)" title="Agregar al Mazo">+</button>
-                    <button class="btn-side-rapido" onclick="event.stopPropagation(); agregarCartaObjeto(ResultadosFiltrados[${idx}], true)" title="Agregar al Side Deck">S</button>
-                    ${c.rarity ? `<span class="badge-rareza" title="Rareza: ${c.rarity}">${c.rarity}</span>` : ''}
-                    ${c.price > 0 ? `<span class="badge-precio">$${Number(c.price).toFixed(2)}</span>` : ''}
-                    <img src="${c.image}" alt="${c.name}" onclick="verDetalleCarta(ResultadosFiltrados[${idx}])">
-                    <p onclick="verDetalleCarta(ResultadosFiltrados[${idx}])">${c.name}</p>
-                </div>
-            `).join('');
+            cont.innerHTML = ResultadosFiltrados.map((c, idx) => {
+                const safeName = escapeHTML(c.name);
+                const safeRarity = escapeHTML(c.rarity || '');
+                const imgSrc = escapeHTML(c.image || PLACEHOLDER_IMG);
+                return `
+                    <div class="carta-item">
+                        ${obtenerEtiquetaBan(c.ban_status)}
+                        <button class="btn-add-rapido" onclick="event.stopPropagation(); agregarCartaObjeto(ResultadosFiltrados[${idx}], false)" title="Agregar al Mazo">+</button>
+                        <button class="btn-side-rapido" onclick="event.stopPropagation(); agregarCartaObjeto(ResultadosFiltrados[${idx}], true)" title="Agregar al Side Deck">S</button>
+                        ${safeRarity ? `<span class="badge-rareza" title="Rareza: ${safeRarity}">${safeRarity}</span>` : ''}
+                        ${c.price > 0 ? `<span class="badge-precio">$${Number(c.price).toFixed(2)}</span>` : ''}
+                        <img src="${imgSrc}" alt="${safeName}" loading="lazy" onerror="this.onerror=null;this.src=PLACEHOLDER_IMG;" onclick="verDetalleCarta(ResultadosFiltrados[${idx}])">
+                        <p onclick="verDetalleCarta(ResultadosFiltrados[${idx}])">${safeName}</p>
+                    </div>
+                `;
+            }).join('');
         }
 
         // --- GESTIÓN DEL MAZO AGRUPADO ---
         function agregarCartaObjeto(carta, irASide = false) {
             if (!carta) return;
             asegurarEstructuraMazo();
-            const r = REGLAS[mazoActual.game];
 
+            if (carta.game && carta.game !== mazoActual.game) {
+                mostrarToast(`No podés mezclar cartas de ${REGLAS[carta.game]?.nombre || carta.game} en un mazo de ${REGLAS[mazoActual.game]?.nombre}.`, 'warn');
+                return;
+            }
+
+            const r = REGLAS[mazoActual.game];
             let maxPermitido = r.maxCopias;
             if (carta.ban_status === 'Banned' || carta.ban_status === 'Forbidden') maxPermitido = 0;
             else if (carta.ban_status === 'Limited') maxPermitido = 1;
             else if (carta.ban_status === 'Semi-Limited') maxPermitido = 2;
 
             if (maxPermitido === 0) {
-                alert(`🚫 "${carta.name}" está Prohibida (Forbidden) en la Banlist oficial.`);
+                mostrarToast(`"${carta.name}" está Prohibida (Forbidden) en la Banlist oficial.`, 'error');
                 return;
             }
 
@@ -1068,29 +1201,30 @@
             const copias = todasLasCartas.filter(x => x.id === carta.id).length;
             const esTierraBasica = carta.game === 'magic' && (carta.type_line || '').includes('Basic Land');
             if (!esTierraBasica && copias >= maxPermitido) {
-                alert(`Límite alcanzado: Máximo ${maxPermitido} copia(s) en total (Main + Extra + Side) de "${carta.name}".`);
+                mostrarToast(`Máximo ${maxPermitido} copia(s) de "${carta.name}" en el mazo.`, 'warn');
                 return;
             }
 
             if (irASide) {
                 if (mazoActual.side.length >= r.maxSide) {
-                    alert(`El ${r.labelSide} ya alcanzó su límite de ${r.maxSide} cartas.`);
+                    mostrarToast(`El ${r.labelSide} ya alcanzó su límite de ${r.maxSide} cartas.`, 'warn');
                     return;
                 }
                 mazoActual.side.push(carta);
             } else if (carta.zone === 'secondary' && r.maxSec > 0) {
                 if (mazoActual.secondary.length >= r.maxSec) {
-                    alert(`El ${r.labelSec} ya alcanzó su límite de ${r.maxSec} cartas.`);
+                    mostrarToast(`El ${r.labelSec} ya alcanzó su límite de ${r.maxSec} cartas.`, 'warn');
                     return;
                 }
                 mazoActual.secondary.push(carta);
             } else {
                 if (mazoActual.main.length >= r.maxMain) {
-                    alert(`El ${r.labelMain} ya alcanzó su límite de ${r.maxMain} cartas.`);
+                    mostrarToast(`El ${r.labelMain} ya alcanzó su límite de ${r.maxMain} cartas.`, 'warn');
                     return;
                 }
                 mazoActual.main.push(carta);
             }
+            marcarCambiosSinGuardar(true);
             renderizarMazo();
         }
 
@@ -1111,6 +1245,7 @@
             const idx = lista.findIndex(c => c.id === cardId);
             if (idx !== -1) {
                 lista.splice(idx, 1);
+                marcarCambiosSinGuardar(true);
                 renderizarMazo();
             }
         }
@@ -1132,12 +1267,13 @@
             const limite = destino === 'side' ? r.maxSide : (destino === 'sec' ? r.maxSec : r.maxMain);
 
             if (listaDestino.length >= limite) {
-                alert(`La zona de destino ya alcanzó su límite de ${limite} cartas.`);
+                mostrarToast(`La zona de destino ya alcanzó su límite de ${limite} cartas.`, 'warn');
                 return;
             }
 
             listaOrigen.splice(idx, 1);
             listaDestino.push(carta);
+            marcarCambiosSinGuardar(true);
             renderizarMazo();
         }
 
@@ -1148,19 +1284,24 @@
 
         function ordenarMazoActual() {
             asegurarEstructuraMazo();
-            const criterio = (a, b) => (a.category || '').localeCompare(b.category || '') || (b.cost || 0) - (a.cost || 0) || a.name.localeCompare(b.name);
+            const criterio = (a, b) => (a.category || '').localeCompare(b.category || '') || (b.cost || 0) - (a.cost || 0) || (a.name || '').localeCompare(b.name || '');
             mazoActual.main.sort(criterio);
             mazoActual.secondary.sort(criterio);
             mazoActual.side.sort(criterio);
+            marcarCambiosSinGuardar(true);
             renderizarMazo();
+            mostrarToast('Mazo ordenado por categoría y nivel.', 'info', 2000);
         }
 
         function vaciarMazoActual() {
+            if (!totalCartasEnMazoActual()) return;
             if (!confirm("¿Seguro que querés vaciar todas las cartas de este mazo?")) return;
             mazoActual.main = [];
             mazoActual.secondary = [];
             mazoActual.side = [];
+            marcarCambiosSinGuardar(true);
             renderizarMazo();
+            mostrarToast('Mazo vaciado.', 'info');
         }
 
         function agruparCartas(lista) {
@@ -1179,17 +1320,22 @@
             document.getElementById('contador-sec').innerText = `${mazoActual.secondary.length} / ${r.maxSec}`;
             document.getElementById('contador-side').innerText = `${mazoActual.side.length} / ${r.maxSide}`;
 
-            const renderGrupo = (grupos, zona) => grupos.map(g => `
-                <div class="carta-item">
-                    <span class="badge-copias">x${g.cantidad}</span>
-                    <img src="${g.carta.image}" alt="${g.carta.name}" onclick="verDetallePorIdMazo('${g.carta.id}')">
-                    <div class="controles-mazo-carta">
-                        <button onclick="quitarUnaCopiaPorId('${zona}', '${g.carta.id}')" title="Quitar 1 copia">-</button>
-                        <button class="btn-secundario" onclick="moverZonaCarta('${zona}', '${g.carta.id}')" title="Mover 1 copia entre Mazo y Side">⇄</button>
-                        <button class="btn-primario" onclick="sumarUnaCopiaPorId('${zona}', '${g.carta.id}')" title="Sumar 1 copia">+</button>
+            const renderGrupo = (grupos, zona) => grupos.map(g => {
+                const safeId = escapeHTML(escapeJS(g.carta.id));
+                const safeName = escapeHTML(g.carta.name);
+                const imgSrc = escapeHTML(g.carta.image || PLACEHOLDER_IMG);
+                return `
+                    <div class="carta-item">
+                        <span class="badge-copias">x${g.cantidad}</span>
+                        <img src="${imgSrc}" alt="${safeName}" onerror="this.onerror=null;this.src=PLACEHOLDER_IMG;" onclick="verDetallePorIdMazo('${safeId}')">
+                        <div class="controles-mazo-carta">
+                            <button onclick="quitarUnaCopiaPorId('${zona}', '${safeId}')" title="Quitar 1 copia">-</button>
+                            <button class="btn-secundario" onclick="moverZonaCarta('${zona}', '${safeId}')" title="Mover 1 copia entre Mazo y Side">⇄</button>
+                            <button class="btn-primario" onclick="sumarUnaCopiaPorId('${zona}', '${safeId}')" title="Sumar 1 copia">+</button>
+                        </div>
                     </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
 
             document.getElementById('grilla-main-deck').innerHTML = renderGrupo(agruparCartas(mazoActual.main), 'main');
             document.getElementById('grilla-sec-deck').innerHTML = renderGrupo(agruparCartas(mazoActual.secondary), 'sec');
@@ -1202,20 +1348,21 @@
             if (!c) return;
             cartaModalActual = c;
             const banBadge = (c.ban_status && c.ban_status !== 'Unlimited')
-                ? `<span style="background:#e63946; color:#fff; padding:2px 6px; border-radius:4px; font-size:11px; margin-left:6px;">TCG: ${c.ban_status}</span>`
+                ? `<span style="background:#e63946; color:#fff; padding:2px 6px; border-radius:4px; font-size:11px; margin-left:6px;">TCG: ${escapeHTML(c.ban_status)}</span>`
                 : '';
+            const imgSrc = escapeHTML(c.image || PLACEHOLDER_IMG);
 
             document.getElementById('modal-body').innerHTML = `
-                <img src="${c.image}" alt="${c.name}">
+                <img src="${imgSrc}" alt="${escapeHTML(c.name)}" onerror="this.onerror=null;this.src=PLACEHOLDER_IMG;">
                 <div class="modal-info">
-                    <h3 style="margin:0 0 6px 0;">${c.name} ${banBadge}</h3>
+                    <h3 style="margin:0 0 6px 0;">${escapeHTML(c.name)} ${banBadge}</h3>
                     <div style="color:var(--gris); font-size:13px; margin-bottom:10px;">
-                        ${c.type_line}<br>
-                        Nivel/Costo: <b>${c.cost}</b> | ATK/Poder: <b>${c.power}</b>
-                        ${c.rarity ? ` | Rareza: <b style="color:#c4b5fd;">${c.rarity}</b>` : ''}
+                        ${escapeHTML(c.type_line || '')}<br>
+                        Nivel/Costo: <b>${escapeHTML(c.cost)}</b> | ATK/Poder: <b>${escapeHTML(c.power)}</b>
+                        ${c.rarity ? ` | Rareza: <b style="color:#c4b5fd;">${escapeHTML(c.rarity)}</b>` : ''}
                         ${c.price > 0 ? ` | Precio: <b style="color:#4ade80;">$${Number(c.price).toFixed(2)} USD</b>` : ''}
                     </div>
-                    <div class="modal-desc">${c.desc || 'No effect text.'}</div>
+                    <div class="modal-desc">${escapeHTML(c.desc || 'No effect text.')}</div>
                     <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;">
                         <button class="btn-primario" onclick="agregarCartaObjeto(cartaModalActual, false); cerrarModal();">+ Main / Extra</button>
                         <button class="btn-verde" onclick="agregarCartaObjeto(cartaModalActual, true); cerrarModal();">+ Side Deck</button>
@@ -1234,8 +1381,8 @@
         // --- EXPORTACIÓN (.YDK / TEXTO) ---
         function exportarMazoTexto() {
             asegurarEstructuraMazo();
-            if (!mazoActual.main.length && !mazoActual.secondary.length && !mazoActual.side.length) {
-                alert("El mazo está vacío.");
+            if (!totalCartasEnMazoActual()) {
+                mostrarToast("El mazo está vacío.", 'warn');
                 return;
             }
 
@@ -1252,6 +1399,7 @@
                 a.href = URL.createObjectURL(blob);
                 a.download = `${mazoActual.name.replace(/\s+/g, '_')}.ydk`;
                 a.click();
+                mostrarToast('Archivo .YDK descargado.', 'ok');
             } else {
                 let txt = `=== ${mazoActual.name} (${REGLAS[mazoActual.game].nombre}) ===\n\n[MAIN DECK (${mazoActual.main.length})]\n`;
                 agruparCartas(mazoActual.main).forEach(g => { txt += `${g.cantidad}x ${g.carta.name}\n`; });
@@ -1263,8 +1411,9 @@
                     txt += `\n[SIDE DECK (${mazoActual.side.length})]\n`;
                     agruparCartas(mazoActual.side).forEach(g => { txt += `${g.cantidad}x ${g.carta.name}\n`; });
                 }
-                navigator.clipboard.writeText(txt);
-                alert("Lista del mazo copiada al portapapeles.");
+                navigator.clipboard.writeText(txt)
+                    .then(() => mostrarToast("Lista del mazo copiada al portapapeles.", 'ok'))
+                    .catch(() => mostrarToast("No se pudo acceder al portapapeles.", 'error'));
             }
         }
 
@@ -1311,7 +1460,7 @@
                 const porc = Math.round((cant / maxValCosto) * 100);
                 return `
                     <div class="barra-fila">
-                        <div class="barra-label">Nivel/Costo ${k}</div>
+                        <div class="barra-label">Nivel/Costo ${escapeHTML(k)}</div>
                         <div class="barra-fondo"><div class="barra-relleno" style="width:${porc}%"></div></div>
                         <div style="width:45px;"><b>${cant}</b></div>
                     </div>
@@ -1328,7 +1477,7 @@
                 const porcReal = Math.round((cant / totalMain) * 100);
                 return `
                     <div class="barra-fila">
-                        <div class="barra-label">${cat}</div>
+                        <div class="barra-label">${escapeHTML(cat)}</div>
                         <div class="barra-fondo"><div class="barra-relleno azul" style="width:${porcReal}%"></div></div>
                         <div style="width:75px;"><b>${cant}</b> (${porcReal}%)</div>
                     </div>
@@ -1376,7 +1525,7 @@
         async function analizarMazoConIA() {
             asegurarEstructuraMazo();
             if (!mazoActual.main.length) {
-                alert("Agregá cartas a tu mazo primero para que el Coach IA lo analice.");
+                mostrarToast("Agregá cartas a tu mazo primero para que el Coach IA lo analice.", 'warn');
                 return;
             }
             const btn = document.getElementById('btn-coach-ia');
@@ -1403,7 +1552,7 @@
                     body: JSON.stringify({ juego: mazoActual.game, nombre: mazoActual.name, lista_mazo: resumen })
                 });
                 const data = await res.json();
-                textoDiv.innerHTML = (data.respuesta || 'Sin respuesta.').replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+                textoDiv.innerHTML = formatearTextoIA(data.respuesta || 'Sin respuesta.');
             } catch (e) {
                 textoDiv.innerHTML = '<span style="color:#f87171;">Error al consultar al Coach IA.</span>';
             }
@@ -1416,8 +1565,8 @@
             const cont = document.getElementById('grilla-mano-prueba');
             cont.innerHTML = ManoSimuladaActual.map((c, idx) => `
                 <div class="carta-item" onclick="verDetalleCarta(ManoSimuladaActual[${idx}])">
-                    <img src="${c.image}" alt="${c.name}">
-                    <p>${c.name}</p>
+                    <img src="${escapeHTML(c.image || PLACEHOLDER_IMG)}" alt="${escapeHTML(c.name)}" onerror="this.onerror=null;this.src=PLACEHOLDER_IMG;">
+                    <p>${escapeHTML(c.name)}</p>
                 </div>
             `).join('');
         }
@@ -1446,7 +1595,7 @@
                 return;
             }
             if (!mazoRestanteSimulacion.length) {
-                alert("¡Deck out! No quedan más cartas en el mazo.");
+                mostrarToast("¡Deck out! No quedan más cartas en el mazo.", 'warn');
                 return;
             }
             ManoSimuladaActual.push(mazoRestanteSimulacion.shift());
@@ -1518,7 +1667,7 @@
 
             chat.innerHTML += `
                 <div style="background:#222733; padding:12px; border-radius:8px; align-self:flex-end; max-width:85%;">
-                    <b>🧑 Vos:</b> ${pregunta}
+                    <b>🧑 Vos:</b> ${escapeHTML(pregunta)}
                 </div>
             `;
             input.value = '';
@@ -1540,7 +1689,7 @@
                     body: JSON.stringify({ juego, modo, pregunta, contexto_cartas: resumenCartas })
                 });
                 const data = await res.json();
-                const textoFormateado = (data.respuesta || 'Error al consultar.').replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+                const textoFormateado = formatearTextoIA(data.respuesta || 'Error al consultar.');
                 const titulo = modo === 'deckbuilder'
                     ? `🏗️ Arquitecto de Mazos (${REGLAS[juego].nombre})`
                     : `⚖️ Juez Oficial (${REGLAS[juego].nombre})`;
@@ -1549,8 +1698,8 @@
                 chat.innerHTML += `
                     <div style="background:var(--panel); padding:12px; border-radius:8px; border-left:4px solid ${colorBorde}; line-height:1.5;">
                         <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                            <b>${titulo}</b>
-                            <small style="color:var(--gris);">${data.motor || ''}</small>
+                            <b>${escapeHTML(titulo)}</b>
+                            <small style="color:var(--gris);">${escapeHTML(data.motor || '')}</small>
                         </div>
                         <div>${textoFormateado}</div>
                     </div>
@@ -1567,40 +1716,121 @@
         async function importarArchivoYDK(event) {
             const archivo = event.target.files[0];
             if (!archivo) return;
+            if (hayCambiosSinGuardar && !confirm("Tenés cambios sin guardar en el mazo actual. ¿Querés reemplazarlo con este archivo .YDK?")) {
+                event.target.value = '';
+                return;
+            }
             const texto = await archivo.text();
 
+            mazoActual = {
+                id: null,
+                name: archivo.name.replace(/\.ydk$/i, ''),
+                game: 'yugioh',
+                main: [],
+                secondary: [],
+                side: [],
+                notes: ''
+            };
             document.getElementById('juego-busqueda').value = 'yugioh';
-            mazoActual.game = 'yugioh';
-            mazoActual.name = archivo.name.replace('.ydk', '');
             document.getElementById('nombre-mazo-actual').value = mazoActual.name;
             sincronizarReglas();
 
             const estado = document.getElementById('estado-busqueda');
-            estado.innerText = 'Importando archivo .YDK y descargando imágenes del mazo...';
+            estado.innerText = 'Importando archivo .YDK...';
 
-            const res = await fetch('/api/importar_ydk', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contenido: texto })
-            });
-            const data = await res.json();
-            if (data.main || data.secondary || data.side) {
-                mazoActual.main = data.main || [];
-                mazoActual.secondary = data.secondary || [];
-                mazoActual.side = data.side || [];
-                renderizarMazo();
-                estado.innerText = `¡Mazo "${mazoActual.name}" importado (${mazoActual.main.length} Main / ${mazoActual.secondary.length} Extra / ${mazoActual.side.length} Side)!`;
+            try {
+                const res = await fetch('/api/importar_ydk', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contenido: texto })
+                });
+                const data = await res.json();
+                if (data.main || data.secondary || data.side) {
+                    mazoActual.main = data.main || [];
+                    mazoActual.secondary = data.secondary || [];
+                    mazoActual.side = data.side || [];
+                    marcarCambiosSinGuardar(true);
+                    renderizarMazo();
+                    estado.innerText = `Mazo "${mazoActual.name}" importado (${mazoActual.main.length} Main / ${mazoActual.secondary.length} Extra / ${mazoActual.side.length} Side).`;
+                    mostrarToast(`Importado "${mazoActual.name}" correctamente.`, 'ok');
+                }
+            } catch (e) {
+                estado.innerText = 'Error al importar el archivo .YDK.';
+                mostrarToast('Error al importar el archivo .YDK.', 'error');
             }
             event.target.value = '';
         }
 
-        // --- MESA DE DUELO EN VIVO ---
+        // --- MESA DE DUELO EN VIVO (CON PERSISTENCIA LOCAL) ---
+        const CLAVE_DUELO_LS = 'multitcg_duelo_v1';
         let lpJ1 = 8000;
         let lpJ2 = 8000;
         let historialLP = [];
         let memoriaActual = 0;
         let segundosReloj = 45 * 60;
         let intervaloReloj = null;
+        let turnoActual = 1;
+        let winsJ1 = 0;
+        let winsJ2 = 0;
+
+        function guardarEstadoDueloLocal() {
+            try {
+                const estado = {
+                    lpJ1, lpJ2, historialLP, memoriaActual, turnoActual, winsJ1, winsJ2,
+                    nombreJ1: document.getElementById('nombre-j1')?.value || 'Jugador 1 (Vos)',
+                    nombreJ2: document.getElementById('nombre-j2')?.value || 'Jugador 2 (Rival)'
+                };
+                localStorage.setItem(CLAVE_DUELO_LS, JSON.stringify(estado));
+            } catch (e) {}
+        }
+
+        function restaurarEstadoDueloLocal() {
+            try {
+                const raw = localStorage.getItem(CLAVE_DUELO_LS);
+                if (!raw) return;
+                const d = JSON.parse(raw);
+                if (typeof d.lpJ1 === 'number') lpJ1 = d.lpJ1;
+                if (typeof d.lpJ2 === 'number') lpJ2 = d.lpJ2;
+                if (Array.isArray(d.historialLP)) historialLP = d.historialLP;
+                if (typeof d.memoriaActual === 'number') memoriaActual = d.memoriaActual;
+                if (typeof d.turnoActual === 'number') turnoActual = d.turnoActual;
+                if (typeof d.winsJ1 === 'number') winsJ1 = d.winsJ1;
+                if (typeof d.winsJ2 === 'number') winsJ2 = d.winsJ2;
+                if (d.nombreJ1) document.getElementById('nombre-j1').value = d.nombreJ1;
+                if (d.nombreJ2) document.getElementById('nombre-j2').value = d.nombreJ2;
+
+                document.getElementById('lp-j1').innerText = lpJ1;
+                document.getElementById('lp-j2').innerText = lpJ2;
+                document.getElementById('contador-turno').innerText = turnoActual;
+                document.getElementById('wins-j1').innerText = winsJ1;
+                document.getElementById('wins-j2').innerText = winsJ2;
+            } catch (e) {}
+        }
+
+        function cambiarTurno(delta) {
+            turnoActual = Math.max(1, turnoActual + delta);
+            document.getElementById('contador-turno').innerText = turnoActual;
+            guardarEstadoDueloLocal();
+        }
+
+        function sumarVictoria(jugador) {
+            if (jugador === 1) winsJ1 = (winsJ1 + 1) % 3;
+            else winsJ2 = (winsJ2 + 1) % 3;
+            document.getElementById('wins-j1').innerText = winsJ1;
+            document.getElementById('wins-j2').innerText = winsJ2;
+            guardarEstadoDueloLocal();
+        }
+
+        function reiniciarMatch() {
+            turnoActual = 1;
+            winsJ1 = 0;
+            winsJ2 = 0;
+            document.getElementById('contador-turno').innerText = 1;
+            document.getElementById('wins-j1').innerText = 0;
+            document.getElementById('wins-j2').innerText = 0;
+            guardarEstadoDueloLocal();
+            mostrarToast('Marcador de match y turnos reiniciados.', 'info', 2000);
+        }
 
         function renderizarHistorialLP() {
             const cont = document.getElementById('historial-lp');
@@ -1608,7 +1838,7 @@
                 cont.innerHTML = `<div>Duelo iniciado (${lpJ1} vs ${lpJ2})</div>`;
                 return;
             }
-            cont.innerHTML = [...historialLP].reverse().map(h => `<div>• ${h.texto}</div>`).join('');
+            cont.innerHTML = [...historialLP].reverse().map(h => `<div>• ${escapeHTML(h.texto)}</div>`).join('');
         }
 
         function guardarEstadoLP(texto) {
@@ -1624,6 +1854,7 @@
             document.getElementById('lp-j1').innerText = lpJ1;
             document.getElementById('lp-j2').innerText = lpJ2;
             renderizarHistorialLP();
+            guardarEstadoDueloLocal();
         }
 
         function reiniciarVidas(valor) {
@@ -1633,6 +1864,7 @@
             document.getElementById('lp-j1').innerText = lpJ1;
             document.getElementById('lp-j2').innerText = lpJ2;
             renderizarHistorialLP();
+            guardarEstadoDueloLocal();
         }
 
         function modificarLP(jugador, delta) {
@@ -1647,6 +1879,7 @@
                 document.getElementById('lp-j2').innerText = lpJ2;
             }
             renderizarHistorialLP();
+            guardarEstadoDueloLocal();
         }
 
         function dividirLP(jugador) {
@@ -1660,6 +1893,7 @@
                 document.getElementById('lp-j2').innerText = lpJ2;
             }
             renderizarHistorialLP();
+            guardarEstadoDueloLocal();
         }
 
         function renderizarMemoryGauge() {
@@ -1668,7 +1902,7 @@
             for (let v = -10; v <= 10; v++) {
                 const etiqueta = v === 0 ? '0' : Math.abs(v);
                 const claseActiva = v === memoriaActual ? 'activo' : '';
-                html += `<div class="mem-nodo ${claseActiva}" onclick="memoriaActual=${v}; renderizarMemoryGauge();">${etiqueta}</div>`;
+                html += `<div class="mem-nodo ${claseActiva}" onclick="memoriaActual=${v}; renderizarMemoryGauge(); guardarEstadoDueloLocal();">${etiqueta}</div>`;
             }
             bar.innerHTML = html;
         }
@@ -1691,7 +1925,7 @@
                     } else {
                         clearInterval(intervaloReloj);
                         intervaloReloj = null;
-                        alert("⏰ ¡Tiempo de ronda finalizado!");
+                        mostrarToast("⏰ ¡Tiempo de ronda finalizado!", 'warn', 6000);
                     }
                 }, 1000);
             }
@@ -1716,31 +1950,7 @@
             document.getElementById('resultado-azar').innerText = r;
         }
 
-        let turnoActual = 1;
-        let winsJ1 = 0;
-        let winsJ2 = 0;
-
-        function cambiarTurno(delta) {
-            turnoActual = Math.max(1, turnoActual + delta);
-            document.getElementById('contador-turno').innerText = turnoActual;
-        }
-
-        function sumarVictoria(jugador) {
-            if (jugador === 1) winsJ1 = (winsJ1 + 1) % 3;
-            else winsJ2 = (winsJ2 + 1) % 3;
-            document.getElementById('wins-j1').innerText = winsJ1;
-            document.getElementById('wins-j2').innerText = winsJ2;
-        }
-
-        function reiniciarMatch() {
-            turnoActual = 1;
-            winsJ1 = 0;
-            winsJ2 = 0;
-            document.getElementById('contador-turno').innerText = 1;
-            document.getElementById('wins-j1').innerText = 0;
-            document.getElementById('wins-j2').innerText = 0;
-        }
-
+        // --- ATAJOS Y PROTECCIÓN AL CERRAR ---
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && document.getElementById('modal-carta').classList.contains('activo')) {
                 cerrarModal();
@@ -1753,6 +1963,14 @@
             }
         });
 
+        window.addEventListener('beforeunload', (e) => {
+            if (hayCambiosSinGuardar) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
+        restaurarEstadoDueloLocal();
         cargarMazosServidor();
         sincronizarReglas();
         renderizarMemoryGauge();
